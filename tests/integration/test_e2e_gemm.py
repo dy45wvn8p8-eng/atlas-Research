@@ -1,0 +1,85 @@
+# End-to-end GEMM compilation, autotuning, and kernel library dispatch across all 7 GPU targets.
+import os
+import sys
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+import frontend.dsl as atlas
+from autotuning.modeling.learned_model import LearnedCostModel
+from benchmarks.operators.bench_gemm import run_target_matrix
+from benchmarks.hardware_metrics.roofline_plotter import plot_roofline
+
+
+@atlas.kernel(target="h100", autotune=True)
+def gemm_bias_gelu(A, B, bias):
+    C = atlas.matmul(A, B)
+    C = atlas.bias_add(C, bias)
+    return atlas.gelu(C)
+
+
+def test_gemm_all_seven_targets():
+    # Compiles the same DSL GEMM kernel across A100, H100, H200, B200, CDNA1, CDNA2, and CDNA3.
+    a = atlas.Tensor((4096, 4096), dtype=atlas.DType.FP16)
+    b = atlas.Tensor((4096, 4096), dtype=atlas.DType.FP16)
+    bias = atlas.Tensor((4096,), dtype=atlas.DType.FP16)
+
+    assert len(atlas.SUPPORTED_TARGETS) == 7
+    artifacts = {}
+    for target in atlas.SUPPORTED_TARGETS:
+        art = gemm_bias_gelu(a, b, bias, target=target)
+        artifacts[target] = art
+        assert art.module_loaded is True
+        assert art.achieved_tflops > 50.0
+        assert art.bank_conflicts == 1
+        assert art.epilogue == "bias_gelu"
+        assert art.library_total_kernels > 15000
+        assert art.matched_library_kernel.startswith(f"atlas_{target}_")
+
+    assert "cp.async.cg.shared.global" in artifacts["a100"].source
+    assert "ldmatrix.sync.aligned" in artifacts["a100"].source
+    assert "wgmma.mma_async" in artifacts["h100"].source
+    assert "wgmma.mma_async" in artifacts["h200"].source
+    assert "tcgen05.mma" in artifacts["b200"].source
+    assert artifacts["b200"].tmem_bytes > 0
+    assert "v_accvgpr_read_b32" in artifacts["cdna1"].source
+    assert "__builtin_amdgcn_mfma" in artifacts["cdna2"].source
+    assert "xcd_id" in artifacts["cdna3"].source
+
+
+def test_attention_is_explicitly_excluded():
+    @atlas.kernel(target="a100")
+    def illegal_attention(Q, K, V):
+        return atlas.flash_attention(Q, K, V)
+
+    q = atlas.Tensor((128, 64))
+    try:
+        illegal_attention(q, q, q)
+        assert False, "Expected NotImplementedError for excluded attention op"
+    except NotImplementedError:
+        pass
+
+
+def test_learned_cost_model_and_benchmark_matrix():
+    rows = run_target_matrix(4096, 4096, 4096, "fp16")
+    assert len(rows) == 12
+    summary = plot_roofline(rows)
+    for arch in ("sm_80", "sm_90a", "sm_100a", "gfx908", "gfx90a", "gfx942"):
+        assert arch in summary
+
+    model = LearnedCostModel()
+    feats = [
+        model.extract_features({"m": 4096, "n": 4096, "k": 4096, "block_m": 128, "block_n": 128, "block_k": 32, "peak_tflops": 312.0, "hbm_gbps": 2039.0}),
+        model.extract_features({"m": 4096, "n": 4096, "k": 4096, "block_m": 128, "block_n": 256, "block_k": 64, "peak_tflops": 2250.0, "hbm_gbps": 8000.0}),
+        model.extract_features({"m": 2048, "n": 2048, "k": 2048, "block_m": 128, "block_n": 128, "block_k": 32, "peak_tflops": 184.6, "hbm_gbps": 1228.0}),
+    ]
+    model.fit(feats, [450.0, 70.0, 95.0])
+    assert model.predict(feats[1]) > 0.0
+
+
+if __name__ == "__main__":
+    test_gemm_all_seven_targets()
+    test_attention_is_explicitly_excluded()
+    test_learned_cost_model_and_benchmark_matrix()
+    print("test_e2e_gemm PASSED")

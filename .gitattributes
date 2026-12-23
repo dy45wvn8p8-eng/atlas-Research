@@ -1,0 +1,5 @@
+# Mark materialized kernel library as generated so GitHub language stats and PR diffs
+# focus on the compiler, IR, backend, and runtime sources.
+generated/** linguist-generated=true
+*.cu linguist-detectable=true
+*.hip linguist-detectable=true

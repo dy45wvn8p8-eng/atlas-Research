@@ -1,0 +1,15 @@
+# Python package configuration and build system settings for ATLAS.
+[build-system]
+requires = ["setuptools>=64", "wheel", "cmake>=3.20", "pybind11>=2.10"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atlas-compiler"
+version = "0.1.0"
+description = "Heterogeneous GPU deep learning compiler and runtime."
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22"]
+
+[project.optional-dependencies]
+autotune = ["xgboost>=1.7", "torch>=2.0"]
+dev = ["pytest>=7.0", "matplotlib>=3.5"]
