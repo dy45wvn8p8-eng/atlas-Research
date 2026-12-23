@@ -60,8 +60,15 @@ Full architecture guides, design decisions, research notes, and benchmark report
 
 ---
 
-## Upstream Design References & Attribution
+## Open-Source References & Attribution
 
-Layout, swizzle, and MMA atom abstractions in `ir/affine/layout_algebra.h` and `backends/common/mma_atom.h` are runtime C++17 adaptations inspired by:
-- **NVIDIA CUTLASS 3.x (CuTe)** (BSD-3-Clause) — `Swizzle<B, M, S>`, `coalesce`/`complement`/`composition`/`logical_divide`/`cosize`, GMMA `SW32/SW64/SW128` atoms, and SM100 `ThrID = Layout<_1>` single-thread async issue semantics.
-- **OpenAI Triton** (MIT) — `SwizzledSharedEncodingAttr` (`vec`, `perPhase`, `maxPhase`, `order`), `NVMMASharedEncodingAttr` (`swizzlingByteWidth`), and `LinearLayout` ($\mathbb{F}_2$ XOR-linear basis verification).
+ATLAS-GlassBox is an independent C++17 / Python implementation with zero mandatory external dependencies. Its IR, layout/swizzle algebra, MMA atom modeling, and multi-GPU overlap designs draw inspiration from and adapt concepts from the following open-source projects:
+
+| Project | License | Referenced Components / Concepts | Adapted In |
+| :--- | :--- | :--- | :--- |
+| **[NVIDIA CUTLASS 3.x (CuTe)](https://github.com/NVIDIA/cutlass)** | BSD-3-Clause | `Swizzle<B, M, S>` (`include/cute/swizzle.hpp`), `coalesce` / `complement` / `composition` / `logical_divide` / `cosize` (`include/cute/layout.hpp`, [02_layout_algebra.md](https://github.com/NVIDIA/cutlass/blob/main/media/docs/cpp/cute/02_layout_algebra.md)), GMMA `SW32/SW64/SW128` atoms (`mma_traits_sm90_gmma.hpp`), SM100 single-thread async `ThrID = Layout<_1>` ([mma_traits_sm100.hpp](https://github.com/NVIDIA/cutlass/blob/main/include/cute/atom/mma_traits_sm100.hpp)), Epilogue Visitor Trees (EVT) | `ir/affine/layout_algebra.h`, `backends/common/mma_atom.h`, `ir/tensor/epilogue_tree.h` |
+| **[OpenAI Triton](https://github.com/triton-lang/triton)** | MIT | `SwizzledSharedEncodingAttr` (`vec`, `perPhase`, `maxPhase`, `order`), `NVMMASharedEncodingAttr` (`swizzlingByteWidth ∈ {0, 32, 64, 128}`), `NvidiaMmaEncodingAttr` / `AMDMfmaEncodingAttr` ([TritonGPUAttrDefs.td](https://github.com/triton-lang/triton/blob/main/include/triton/Dialect/TritonGPU/IR/TritonGPUAttrDefs.td)), and $\mathbb{F}_2$ XOR-linear basis layout verification (`include/triton/Tools/LinearLayout.h`) | `ir/affine/layout_algebra.h`, `compiler/optimization/swizzling.cpp`, `backends/common/mma_atom.h` |
+| **[LLVM / MLIR](https://github.com/llvm/llvm-project)** | Apache-2.0 w/ LLVM Exception | Progressive multi-dialect lowering (`tensor` → `affine` → `gpu` → `nvgpu`/`amdgpu`) and value-semantic Tensor-to-MemRef bufferization | `ir/`, `compiler/bufferization/`, `docs/design_decisions/` |
+| **[ByteDance Flux](https://github.com/bytedance/flux)** | Apache-2.0 | Fused GEMM + collective communication (Reduce-Scatter / All-Gather) overlap patterns | `runtime/distributed/`, `docs/architecture/multi_gpu_runtime.md` |
+
+> **Note**: No upstream source code is copied verbatim; all mathematical formulations and hardware models are re-implemented as runtime C++17 IR/pass abstractions tailored to ATLAS-GlassBox. See [docs/research_notes/polyhedral_affine.md](docs/research_notes/polyhedral_affine.md) for detailed derivations and comparisons.
