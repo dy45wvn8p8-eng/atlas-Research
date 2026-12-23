@@ -1,5 +1,7 @@
 # Glass-Box Pareto Compiler Architecture Specification
 
+> **Hardware Verification Notice**: This specification defines the provenance and Pareto-selection architecture. Currently, all performance numbers in the repository are **`ESTIMATED_MODEL`** analytical projections (including the illustrative Decision Card example in Section 6.2); physical GPU measurement (`MEASURED_HW`) and real-hardware execution of the 7-target kernel library have **not yet been verified**.
+
 ## 1. Purpose & Design Philosophy
 Most GPU compilers and autotuners behave as **black boxes** optimizing a single scalar metric (latency) while hiding numerical approximations, non-deterministic reduction orders, and model assumptions.
 
@@ -191,7 +193,8 @@ artifact = report.select(candidate_id="pareto_1_deterministic")
 # or: artifact = report.select_by_policy(policy)
 ```
 
-### 6.2 Example Transparent Decision Card Output
+### 6.2 Example Transparent Decision Card Output (Illustrative `ESTIMATED_MODEL` Example)
+*Note: The TFLOPS and latency figures below are illustrative analytical model outputs (`Source: MODEL`), not measured on physical B200 hardware.*
 ```text
 ATLAS Glass-Box Decision Card | Target: NVIDIA_B200_SXM (sm_100a) | GEMM 4096x4096x4096 FP16 + BiasGELU
 ========================================================================================================

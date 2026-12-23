@@ -1,5 +1,7 @@
 # Memory Hierarchy Abstraction (Code-Grounded Specification)
 
+> **Hardware Verification Notice**: Hardware budgets in Section 2 are theoretical vendor datasheet specifications, and the footprint/occupancy equations in Section 3 are static analytical estimates (`ESTIMATED_MODEL`) not yet validated against physical GPU `ptxas`/LLVM register counts or hardware occupancy counters.
+
 ## 1. Address Space Enumeration (`ir/gpu/address_space.h`)
 
 ATLAS explicitly models five physical GPU address spaces:

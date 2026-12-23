@@ -1,5 +1,7 @@
 # Performance Cost Model Formulation (Code-Grounded Derivation)
 
+> **Hardware Verification Notice**: All outputs from `AnalyticalRooflineModel` and `LearnedCostModel` in this repository are **unverified analytical estimates (`ESTIMATED_MODEL`)** that have **not yet been calibrated or validated against physical GPU hardware measurements (`MEASURED_HW`)**.
+
 ## 1. Analytical Roofline + Pipeline + Scale-Out Model (`autotuning/modeling/analytical_roofline.cpp`)
 
 `AnalyticalRooflineModel::evaluate_gemm(spec, cfg, target)` evaluates any candidate GEMM configuration in ~1 microsecond on host CPU and produces a full `CostBreakdown`:
@@ -55,7 +57,7 @@ $$T_{\text{kernel}} = \max(T_{\text{compute}}, T_{\text{memory}}) + (1 - \rho_{\
 
 ## 3. Model Assumptions vs. Physical Hardware Reality (Glass-Box Audit)
 
-Under the Glass-Box philosophy (`docs/architecture/glassbox_pareto_compiler.md`), all outputs of `AnalyticalRooflineModel` are explicitly tagged **`ESTIMATED_MODEL`** because the following runtime phenomena require physical GPU measurement (`MEASURED_HW`):
+Under the Glass-Box philosophy (`docs/architecture/glassbox_pareto_compiler.md`), all outputs of `AnalyticalRooflineModel` are explicitly tagged **`ESTIMATED_MODEL`**. **No physical GPU hardware validation (`MEASURED_HW`) has been performed yet**, and the following runtime phenomena require future on-device measurement:
 1. **Post-PTXAS / LLVM Register Spilling**: Static `registers_per_thread` approximates live accumulator count; actual backend instruction scheduling may spill to local memory.
 2. **Clock Throttling & Power Caps**: Sustained Tensor Core FP8/FP16 execution can drop SMs below boost clock under TDP limits.
 3. **Interconnect Congestion & Topology**: NVLink/xGMI ring latency assumes balanced intra-node links without PCIe hop degradation.

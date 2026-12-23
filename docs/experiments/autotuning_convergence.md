@@ -1,5 +1,7 @@
 # Autotuning Search, Persistent Caching & Numerical Validation
 
+> **Hardware Verification Notice**: Autotuning search, profiling, and hardware counter collection in this repository are currently driven by `AnalyticalRooflineModel` (**`ESTIMATED_MODEL`**). Neither `profile_gemm_candidate()` nor `collect_hardware_counters()` executes kernels on physical GPUs or collects real CUPTI/ROCProfiler hardware telemetry yet.
+
 ## 1. Target-Aware Search Space (`autotuning/search/search_space.h`)
 
 `SearchSpace::generate_for_gemm(spec, target)` generates discrete `TuningConfig` candidates tailored to each vendor's on-chip constraints:
@@ -32,10 +34,12 @@
 
 ---
 
-## 3. Profiling, Hardware Counters & Tuning Database (`autotuning/measurement/`)
+## 3. Modeled Profiling, Hardware Counter Estimators & Tuning Database (`autotuning/measurement/`)
 
-- **`profile_gemm_candidate()`** (`profiler_runner.cpp`): Executes `warmup_iters` followed by `measure_iters` timed samples and reports sorted `median_us`, `p95_us`, `achieved_tflops`, and `effective_bandwidth_gbps`.
-- **`collect_hardware_counters()`** (`hardware_counters.cpp`): Produces a unified `HardwareCounterSnapshot` tagged `"CUPTI"` (NVIDIA) or `"ROCProfiler"` (AMD) with `tensor_core_util_pct`, `hbm_bw_util_pct`, `l2_hit_rate_pct`, `achieved_occupancy_pct`, and `smem_bank_conflicts_per_req`.
+*Note: Both `profile_gemm_candidate()` and `collect_hardware_counters()` currently evaluate candidates through `AnalyticalRooflineModel` on the host CPU (`ESTIMATED_MODEL`) rather than executing kernels on physical GPUs or querying live CUPTI/ROCProfiler counters.*
+
+- **`profile_gemm_candidate()`** (`profiler_runner.cpp`): Evaluates `AnalyticalRooflineModel` with deterministic synthetic jitter across `measure_iters` samples and reports modeled `median_us`, `p95_us`, `achieved_tflops`, and `effective_bandwidth_gbps` *(not measured on physical GPU timers)*.
+- **`collect_hardware_counters()`** (`hardware_counters.cpp`): Produces a modeled `HardwareCounterSnapshot` tagged `"CUPTI"` (NVIDIA) or `"ROCProfiler"` (AMD) with estimated `tensor_core_util_pct`, `hbm_bw_util_pct`, `l2_hit_rate_pct`, `achieved_occupancy_pct`, and `smem_bank_conflicts_per_req` derived from `AnalyticalRooflineModel` *(not real CUPTI/ROCProfiler hardware counter readings)*.
 - **`TuningDatabase`** (`tuning_database.cpp`): Persists tuned schedules in a portable TSV format keyed by:
   ```text
   <device_name>|<arch_name>|<M>x<N>x<K>|<dtype>|<epilogue>|w<world_size>

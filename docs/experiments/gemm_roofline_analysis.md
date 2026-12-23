@@ -1,6 +1,6 @@
 # GEMM Roofline Analysis Across All 7 Target Architectures
 
-> **Provenance Notice**: All numbers in Section 2 & 3 below are `ESTIMATED_MODEL` outputs computed live by `atlas.compile_gemm()` (`AnalyticalRooflineModel` + `run_grid_search` + `plan_distributed_gemm`). Section 4 documents the `MEASURED_HW` Nsight Compute (`ncu`) and `rocprofv3` profiling scripts for physical GPU validation.
+> **Provenance & Hardware Verification Notice (Analytical Model — Not Hardware Measurements)**: **None of the performance numbers in Sections 2 and 3 have been measured or verified on physical GPU hardware.** All TFLOPS, latency, and speedup figures below are strictly **Analytical Model — Not Hardware Measurements** outputs computed by `atlas.compile_gemm()` (`AnalyticalRooflineModel` + `run_grid_search` + `plan_distributed_gemm`). Likewise, actual runtime execution of the generated kernels across the 7 GPU targets has **not yet been verified on real hardware**. Section 4 documents the Nsight Compute (`ncu`) and `rocprofv3` scripts prepared for future physical hardware validation (see also [mi300x_hardware_validation_plan.md](./mi300x_hardware_validation_plan.md)).
 
 ---
 
@@ -20,9 +20,9 @@ Ridge point = $\frac{\text{Peak TFLOPS} \times 10^3}{\text{HBM BW (GB/s)}}$ (FLO
 
 ---
 
-## 2. Single-GPU GEMM Results (`4096 × 4096 × 4096`, Fused `BiasGELU`)
+## 2. Single-GPU GEMM Projections (`4096 × 4096 × 4096`, Fused `BiasGELU` — Analytical Model — Not Hardware Measurements)
 
-Generated directly from `atlas.compile_gemm(4096, 4096, 4096, epilogue="bias_gelu", autotune=True)`:
+Computed by the analytical cost model via `atlas.compile_gemm(4096, 4096, 4096, epilogue="bias_gelu", autotune=True)` *(not measured on physical GPUs)*:
 
 | Target | FP16 TFLOPS (Latency) | BF16 TFLOPS (Latency) | FP8 E4M3 TFLOPS (Latency) | Autotuned FP16 Tile & Stages | SMEM / TMEM | AI (FP16) |
 | :--- | ---: | ---: | ---: | :--- | :--- | ---: |
@@ -34,16 +34,16 @@ Generated directly from `atlas.compile_gemm(4096, 4096, 4096, epilogue="bias_gel
 | **CDNA2 (`gfx90a`)** | 161.7 TF (`850.2 us`) | 161.7 TF (`850.2 us`) | 129.9 TF (`1057.8 us`) | `64×128×16`, `s=3` | 18,432 B / 0 B | 1,305.5 |
 | **CDNA3 (`gfx942`)** | 1,107.3 TF (`124.1 us`) | 1,107.3 TF (`124.1 us`) | 2,200.1 TF (`62.5 us`) | `64×128×16`, `s=3` | 18,432 B / 0 B | 1,542.5 |
 
-### Key Architectural Observations
-- **CDNA1 BF16 Half-Rate Bottleneck**: Because `gfx908` BF16 MFMA operates at `k=4` (`v_mfma_f32_16x16x4bf16`), BF16 throughput drops cleanly by 2× vs FP16 (`69.6` vs `138.5 TFLOPS`).
-- **Non-Native FP8 Upcast Penalty**: On A100, CDNA1, and CDNA2, FP8 trails FP16 by ~20% due to software upcast staging in SMEM/LDS; on H100, H200, B200, and CDNA3, native FP8 doubles throughput.
-- **H100 vs H200 Divergence**: At 4096³ (compute-bound, AI `1532 >> 295`), H100 and H200 achieve nearly identical throughput (`842.8` vs `846.1 TFLOPS`); H200's 1.43× HBM3e advantage manifests strongly on skinny/small-batch GEMMs below AI ~295.
+### Key Modeled Architectural Observations
+- **CDNA1 BF16 Half-Rate Bottleneck**: Because `gfx908` BF16 MFMA operates at `k=4` (`v_mfma_f32_16x16x4bf16`), modeled BF16 throughput drops cleanly by 2× vs FP16 (`69.6` vs `138.5 TFLOPS` estimated).
+- **Non-Native FP8 Upcast Penalty**: On A100, CDNA1, and CDNA2, modeled FP8 trails FP16 by ~20% due to software upcast staging in SMEM/LDS; on H100, H200, B200, and CDNA3, native FP8 doubles modeled throughput.
+- **H100 vs H200 Divergence**: At 4096³ (compute-bound, AI `1532 >> 295`), modeled H100 and H200 throughput is nearly identical (`842.8` vs `846.1 TFLOPS` estimated); H200's 1.43× HBM3e advantage manifests in the model on skinny/small-batch GEMMs below AI ~295.
 
 ---
 
-## 3. 8-GPU Scale-Out Comparison (`4096 × 4096 × 16384`, FP16 & FP8)
+## 3. 8-GPU Scale-Out Projections (`4096 × 4096 × 16384`, FP16 & FP8 — Analytical Model — Not Hardware Measurements)
 
-Comparing serialized `row_parallel` (AllReduce after compute) vs. Flux-style `fused_gemm_rs` (tile-overlapped ReduceScatter):
+Comparing modeled serialized `row_parallel` (AllReduce after compute) vs. Flux-style `fused_gemm_rs` (tile-overlapped ReduceScatter) *(analytical model estimates, not measured on physical multi-GPU hardware)*:
 
 | Target (8 GPUs) | FP16 `row_parallel` | FP16 `fused_gemm_rs` (Flux) | Flux Speedup | FP8 `fused_gemm_rs` | Comm Time (`row_parallel`) |
 | :--- | ---: | ---: | :-: | ---: | ---: |

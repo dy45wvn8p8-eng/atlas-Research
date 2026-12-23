@@ -1,5 +1,7 @@
 # Heterogeneous & Multi-GPU Scale-Out Runtime (Code-Grounded Specification)
 
+> **Hardware Verification Notice**: All multi-GPU latency formulas, Flux overlap ratios (`0.72` / `0.75`), scale-out TFLOPS/speedup numbers, and interconnect bandwidth figures in this document are **analytical model estimates (`ESTIMATED_MODEL`)**, not measurements taken on physical multi-GPU NVLink/xGMI hardware. Collective verification tests run host-side in-process multi-rank semantics rather than physical GPU cluster benchmarks.
+
 ## 1. Runtime Subsystem Map (`runtime/`)
 
 | Subdirectory | Files | Key Classes & Functions | Implementation Highlights |
@@ -36,16 +38,18 @@ To eliminate repeated `cudaMalloc`/`hipMalloc` synchronization stalls during GEM
 | `kFusedAllGatherGemm` | $(M, \lceil N/P \rceil, K)$ | `fused_all_gather_gemm` | $M \cdot K \cdot b_{\text{in}}$ | $\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}$ | **`0.72`** |
 | `kFusedGemmReduceScatter` | $(M, N, \lceil K/P \rceil)$ | `fused_gemm_reduce_scatter` | $M \cdot N \cdot b_{\text{out}}$ | $\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}$ | **`0.75`** |
 
-### Why Flux-Style Overlap Matters at B200 / MI300X Speeds
-On high-TFLOPS GPUs, serialized collective epilogues quickly dominate runtime. For `4096 × 4096 × 16384` FP16 on 8× B200 (1800 GB/s NVLink 5.0):
-- Serialized `row_parallel` AllReduce adds `32.6 us` after local compute (`8,274.4 TFLOPS`).
-- Overlapped `fused_gemm_rs` hides 75% of the `16.3 us` ReduceScatter behind active tiles using EVT `__threadfence_system()` tile signals, cutting total latency to **`37.9 us` (`14,507.1 TFLOPS`)** — a **1.75× scale-out speedup** over serialized AllReduce.
+### Why Flux-Style Overlap Matters at B200 / MI300X Speeds (Analytical Estimate)
+Under the analytical roofline + collective model (`ESTIMATED_MODEL`, unverified on physical hardware), serialized collective epilogues quickly dominate runtime on high-TFLOPS GPUs. For `4096 × 4096 × 16384` FP16 on 8× B200 (1800 GB/s nominal NVLink 5.0):
+- Serialized `row_parallel` AllReduce adds an estimated `32.6 us` after local compute (`8,274.4 TFLOPS` estimated).
+- Overlapped `fused_gemm_rs` assumes 75% overlap of the `16.3 us` ReduceScatter behind active tiles using EVT `__threadfence_system()` tile signals, giving a modeled total latency of **`37.9 us` (`14,507.1 TFLOPS` estimated)** — a modeled **1.75× scale-out speedup** over serialized AllReduce.
 
 ---
 
-## 4. Interconnect Bandwidth Calibration & Collective Verification
+## 4. Interconnect Bandwidth Model Parameters & Host-Side Collective Verification
 
-| Vendor Backend | Target GPUs | Interconnect | Calibrated Link BW | Collective Verification |
+*Note: Bandwidths below are nominal vendor hardware specs used by the analytical latency model; collective verification tests validate host-side multi-rank arithmetic semantics and modeled latency ordering, not physical NVLink/xGMI throughput.*
+
+| Vendor Backend | Target GPUs | Interconnect | Modeled Link BW | Collective Verification (Host-Side / Model) |
 | :--- | :--- | :--- | ---: | :--- |
 | `NcclCommunicator` (`nccl_comm.cpp`) | A100 | NVLink 3.0 | 600 GB/s | Shared rendezvous state executes exact FP32 `all_reduce`, `all_gather`, `reduce_scatter` across $P$ ranks without single-thread deadlock |
 | `NcclCommunicator` (`nccl_comm.cpp`) | H100 / H200 | NVLink 4.0 | 900 GB/s | Verified in `tests/runtime/test_module_loader.cpp` |

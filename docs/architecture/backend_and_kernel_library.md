@@ -1,5 +1,7 @@
 # Backends, Tile Schedulers, EVT, Kernel Library & Frontend Bridge
 
+> **Hardware Verification Notice**: The CUDA/PTX and HIP/ROCDL codegen paths and the **16,896 materialized kernels across all 7 targets** described below have **not yet been verified for actual device execution on physical GPUs**. Host-side code generation, C++ registry compilation, and offline PTX emission checks are implemented, while physical GPU compilation/execution and on-device benchmarking remain unverified.
+
 ## 1. Extensible Backend Registry (`backends/common/`)
 
 - **`BackendInterface`** (`backends/common/backend_interface.h`): Unified contract (`vendor()`, `lower_to_target_ir()`, `generate_source()`, `compile_to_binary()`).
@@ -14,7 +16,7 @@
 
 | Target | Codegen Path | Async Copy / Staging | Matrix Core Intrinsic Emitted | Special Architecture Emit |
 | :--- | :--- | :--- | :--- | :--- |
-| **A100 (`sm_80`)** | `emit_ampere_a100_body()` | `cp.async.cg.shared.global.L2::128B` + `commit_group` + `wait_group` | `ldmatrix.sync.aligned.m8n8.x4` + `mma.sync.aligned.m16n8k16` | FP8→FP16 staging fallback; verified PTX output with `nvcc 13.2 -ptx -arch=sm_80` |
+| **A100 (`sm_80`)** | `emit_ampere_a100_body()` | `cp.async.cg.shared.global.L2::128B` + `commit_group` + `wait_group` | `ldmatrix.sync.aligned.m8n8.x4` + `mma.sync.aligned.m16n8k16` | FP8→FP16 staging fallback; offline PTX emission syntax checked with `nvcc 13.2 -ptx -arch=sm_80` *(not executed on physical A100 hardware)* |
 | **H100 (`sm_90a`)** | Hopper TMA + WGMMA | `mbarrier.init` + `arrive.expect_tx` + `cp.async.bulk.tensor.2d.multicast::cluster` | `wgmma.fence` + `wgmma.mma_async.m64n{128,256}k{16,32}` + `commit/wait_group` | Warp specialization (`setmaxnreg.dec 40` / `inc 232`), `__cluster_dims__(2,1,1)` |
 | **H200 (`sm_90a`)** | Hopper HBM3e TMA + WGMMA | 4–5 stage ring buffer tuned for 4.8 TB/s HBM3e | `wgmma.mma_async` (FP16/BF16/FP8) | Higher pipeline depth & wider N tiles than H100 |
 | **B200 (`sm_100a`)** | Blackwell 2-CTA UMMA | 2nd-gen TMA + 2×1 cluster multicast | `tcgen05.alloc.cta_group::2` + `tcgen05.mma.cta_group::2.kind::{f16,f8f6f4}` + `tcgen05.commit` | Accumulators reside in 256 KB TMEM; `tcgen05.ld` reads final FP32 tile back to registers (`setmaxnreg.inc 168`) |
@@ -61,6 +63,7 @@ Modeled after **NVIDIA CUTLASS `library/generated`** and **AMD Composable Kernel
 | **Total** | `generated/` (109 files) | **16,896** | **1,162,585** | `atlas_kernel_library` |
 
 - **Fast Host Compilation**: Each `registry_<target>.cpp` emits a flat `static constexpr GeneratedKernelEntry k_<target>_entries[]` array, allowing GCC to compile the entire 16,896-entry catalog in ~1 second.
+- **Unverified Device Execution**: Only host-side generation and `atlas_kernel_library` registry compilation/indexing are currently verified. Whether all 16,896 materialized kernels across the 7 GPU targets compile cleanly with `nvcc`/`hipcc` and execute correctly on physical NVIDIA/AMD GPUs has **not yet been verified**.
 - **Dispatch Scoring (`KernelLibrary::select_best`)**: Ranks matching kernels by `tile_area + k_bonus + stages * 512.0 - pad_penalty`.
 
 ---

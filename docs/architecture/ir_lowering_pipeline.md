@@ -1,5 +1,7 @@
 # IR Lowering Pipeline (Code-Grounded Specification)
 
+> **Hardware Verification Notice**: The IR lowering pipeline and emitted CUDA/HIP kernel sources are tested on the host CPU via unit and integration tests. Runtime execution of the lowered vendor kernels across the 7 GPU targets has **not yet been verified on physical GPU hardware**.
+
 ## 1. Core IR Data Model (`ir/core/`)
 
 ATLAS uses a lightweight, MLIR-inspired multi-dialect SSA IR implemented with zero external dependencies:

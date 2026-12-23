@@ -1,10 +1,17 @@
 # ATLAS-GlassBox
 
-Self-contained **C++17 / Python** heterogeneous GPU GEMM compiler, multi-GPU scale-out runtime, autotuner, and materialized multi-target kernel library targeting **7 datacenter GPUs** across NVIDIA and AMD with zero mandatory external dependencies.
+Self-contained **C++17 / Python** heterogeneous GPU GEMM compiler, multi-GPU scale-out runtime, autotuner, and generated multi-target kernel registry targeting **7 datacenter GPUs** across NVIDIA and AMD. The core compiler and IR libraries minimize mandatory third-party dependencies. GPU execution requires the corresponding vendor toolchain and runtime (ROCm/HIP or CUDA).
+
+> **Hardware Verification Status (Important)**
+> - **Analytical Model — Not Hardware Measurements**: All performance figures in this repository and `docs/` (TFLOPS, latency, multi-GPU scale-out speedups, roofline projections, and profiler/counter outputs) are **unverified analytical model estimates**, **not** measurements collected on physical GPUs.
+> - **Generated Kernel Registry Unverified on Real Hardware**: A generated kernel registry containing 16,896 target-specific kernel configurations (`generated/`). This count does not imply that every configuration has been compiled or validated on physical hardware.
+> - **Currently Verified Scope**: Host-side C++17 / Python build, IR lowering & middle-end pass unit tests, static bank-conflict and memory-footprint analyses, host-side kernel registry indexing, CPU FP64 numerical reference checking, and offline code generation.
 
 ---
 
-## Supported GPU Targets
+## Supported GPU Targets (Analytical Model Reference Specs)
+
+*Note: Peak TFLOPS values below are theoretical vendor hardware ceilings used as inputs to the analytical roofline model, not measured ATLAS kernel throughput.*
 
 | Target | Device | Arch | Vendor | Peak FP16 / BF16 / FP8 (TFLOPS) | Primary Compute / Transfer ISA |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -27,7 +34,7 @@ All C++ libraries form a strict acyclic dependency DAG (`ir -> compiler -> backe
 - **`backends/`** (`atlas_backends`): 7-target hardware specs, unified `select_mma_atom` catalog (`backends/common/mma_atom.h`), NVIDIA (`nvgpu`/CUDA/PTX/NVRTC) and AMD (`amdgpu`/HIP/ROCDL/HIPRTC) lowering and codegen.
 - **`runtime/`** (`atlas_runtime`): Device API, 256B-aligned caching allocator, streams/events/graph capture, binary loader, NCCL/RCCL & P2P IPC collectives.
 - **`autotuning/`** (`atlas_autotuning`): Roofline & learned cost models, grid & evolutionary search, tuning DB, FP64 reference numerical checker.
-- **`generated/`** (`atlas_kernel_library`): Materialized 16,896-kernel GEMM registry across all 7 GPUs.
+- **`generated/`** (`atlas_kernel_library`): A generated kernel registry containing 16,896 target-specific kernel configurations across all 7 targets. This count does not imply that every configuration has been compiled or validated on physical hardware.
 - **`frontend/`** (`atlas_bridge` + Python DSL): C ABI bridge (`libatlas_bridge.so`) and Python `@atlas.kernel` DSL.
 
 ---
@@ -56,7 +63,7 @@ python3 -c "import tests.integration.test_e2e_gemm as g; g.test_gemm_all_seven_t
 
 ## Documentation
 
-Full architecture guides, design decisions, research notes, and benchmark reports are indexed in [docs/README.md](docs/README.md).
+Full architecture guides, design decisions, research notes, and analytical roofline reports (`ESTIMATED_MODEL`) are indexed in [docs/README.md](docs/README.md).
 
 ---
 
@@ -82,7 +89,7 @@ In particular, AI-assisted theoretical review must not be interpreted as formal 
 
 ## Open-Source References & Attribution
 
-ATLAS-GlassBox is an independent C++17 / Python implementation with zero mandatory external dependencies. Its IR, layout/swizzle algebra, MMA atom modeling, and multi-GPU overlap designs draw inspiration from and adapt concepts from the following open-source projects:
+ATLAS-GlassBox is an independent C++17 / Python implementation. The core compiler and IR libraries minimize mandatory third-party dependencies, while GPU execution requires the corresponding vendor toolchain and runtime (ROCm/HIP or CUDA). Its IR, layout/swizzle algebra, MMA atom modeling, and multi-GPU overlap designs draw inspiration from and adapt concepts from the following open-source projects:
 
 | Project | License | Referenced Components / Concepts | Adapted In |
 | :--- | :--- | :--- | :--- |
