@@ -60,6 +60,26 @@ Full architecture guides, design decisions, research notes, and benchmark report
 
 ---
 
+## AI-Assisted Development Disclosure
+
+AI tools were used as supporting tools in selected parts of the ATLAS-GlassBox research and development process. Their role is described below to make the development workflow transparent.
+
+### Areas of AI Assistance
+
+- **Documentation and Technical Writing**: Assisted with organizing and refining the README and documentation, translating technical material from Korean into English, and improving clarity, readability, and consistency.
+- **Codebase Analysis**: Assisted in analyzing the project codebase, understanding relationships between modules, and identifying potential issues or areas that warranted further review.
+- **Theoretical and Design Review**: Used as a research aid to examine the technical reasoning behind maintainer-proposed designs, including compiler concepts, GPU architecture considerations, and optimization approaches. These discussions supported design review; they do not constitute formal proofs or experimental validation.
+- **Build-System Configuration**: Assisted in generating and organizing CMake configuration, including build targets, project structure, and dependency relationships.
+
+### Human Review and Verification
+
+The project maintainer remains responsible for project direction, design decisions, and the review of AI-assisted outputs. AI-generated suggestions are treated as assistance rather than authoritative results. Code correctness, theoretical claims, and hardware behavior require appropriate independent review and testing.
+
+In particular, AI-assisted theoretical review must not be interpreted as formal proof, and code generation or successful host-side builds must not be interpreted as evidence of execution or performance on physical GPUs. ATLAS distinguishes analytical estimates, CPU-based tests, and actual NVIDIA/AMD hardware measurements.
+
+
+---
+
 ## Open-Source References & Attribution
 
 ATLAS-GlassBox is an independent C++17 / Python implementation with zero mandatory external dependencies. Its IR, layout/swizzle algebra, MMA atom modeling, and multi-GPU overlap designs draw inspiration from and adapt concepts from the following open-source projects:
