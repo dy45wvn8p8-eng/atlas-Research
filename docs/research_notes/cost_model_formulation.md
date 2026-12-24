@@ -15,9 +15,15 @@ Calls `estimate_memory_footprint(spec, cfg.to_schedule(spec, target), target)`. 
 
 ### Step 3 — Effective HBM Traffic Model
 Accounts for block-level tile reuse in SMEM/LDS, cluster multicast / MI300X 8-XCD reuse, and L2/Infinity Cache residency:
-$$\text{reuse}_A = \max\!\left(1, \frac{B_N}{16}\right), \qquad \text{reuse}_B = \max\!\left(1, \frac{B_M}{16}\right)$$
-$$g_{\text{mcast}} = \begin{cases} 0.85 & \text{if } \text{cluster}_M > 1 \lor \text{xcd\_swizzle} \\ 1.00 & \text{otherwise} \end{cases}, \qquad g_{\text{L2}} = \begin{cases} 0.82 & \text{if } \text{LLC} > 0\text{ (CDNA3)} \\ 0.80 & \text{if } \text{L2} \ge 100\text{ MB (B200)} \\ 0.90 & \text{otherwise} \end{cases}$$
-$$\text{HBM\_bytes} = \left[m k b_{\text{in}}\!\left(1 + \frac{1}{\text{reuse}_A}\right) + k n b_{\text{in}}\!\left(1 + \frac{1}{\text{reuse}_B}\right)\right] g_{\text{mcast}} g_{\text{L2}} + m n b_{\text{out}} \cdot \text{split\_k}$$
+$$
+\text{reuse}_A = \max\!\left(1, \frac{B_N}{16}\right), \qquad \text{reuse}_B = \max\!\left(1, \frac{B_M}{16}\right)
+$$
+$$
+g_{\text{mcast}} = \begin{cases} 0.85 & \text{if } \text{cluster}_M > 1 \lor \text{xcd\_swizzle} \\ 1.00 & \text{otherwise} \end{cases}, \qquad g_{\text{L2}} = \begin{cases} 0.82 & \text{if } \text{LLC} > 0\text{ (CDNA3)} \\ 0.80 & \text{if } \text{L2} \ge 100\text{ MB (B200)} \\ 0.90 & \text{otherwise} \end{cases}
+$$
+$$
+\text{HBM\_bytes} = \left[m k b_{\text{in}}\!\left(1 + \frac{1}{\text{reuse}_A}\right) + k n b_{\text{in}}\!\left(1 + \frac{1}{\text{reuse}_B}\right)\right] g_{\text{mcast}} g_{\text{L2}} + m n b_{\text{out}} \cdot \text{split\_k}
+$$
 
 ### Step 4 — Architecture Compute Efficiency
 Starting from `arch_eff = 0.84` on `peak_tflops = target.peak_tflops_for_dtype(in_bytes, is_bf16)`:
@@ -30,12 +36,20 @@ Starting from `arch_eff = 0.84` on `peak_tflops = target.peak_tflops_for_dtype(i
 - Clamped by `min(0.95, arch_eff) * max(0.25, wave_eff)`.
 
 ### Step 5 — Multi-Stage Pipeline Overlap & Collective Combination
-$$T_{\text{compute}} = \frac{2 m n k}{\text{eff\_tflops} \cdot 10^6}, \qquad T_{\text{memory}} = \frac{\text{HBM\_bytes}}{BW_{\text{HBM}} \cdot 10^3}$$
-$$\rho_{\text{pipe}} = \min(0.92,\ 0.45 + 0.14 \cdot \text{stages})$$
-$$T_{\text{kernel}} = \max(T_{\text{compute}}, T_{\text{memory}}) + (1 - \rho_{\text{pipe}}) \cdot \min(T_{\text{compute}}, T_{\text{memory}}) + T_{\text{fixup}}$$
+$$
+T_{\text{compute}} = \frac{2 m n k}{\text{eff\_tflops} \cdot 10^6}, \qquad T_{\text{memory}} = \frac{\text{HBM\_bytes}}{BW_{\text{HBM}} \cdot 10^3}
+$$
+$$
+\rho_{\text{pipe}} = \min(0.92,\ 0.45 + 0.14 \cdot \text{stages})
+$$
+$$
+T_{\text{kernel}} = \max(T_{\text{compute}}, T_{\text{memory}}) + (1 - \rho_{\text{pipe}}) \cdot \min(T_{\text{compute}}, T_{\text{memory}}) + T_{\text{fixup}}
+$$
 - For serialized collectives (`row_parallel`, `column_parallel`, `summa_2d`): $T_{\text{total}} = T_{\text{kernel}} + T_{\text{comm}}$.
 - For Flux-overlapped collectives (`fused_ag_gemm` $\rho_c = 0.72$, `fused_gemm_rs` $\rho_c = 0.75$):
-  $$T_{\text{total}} = \max(T_{\text{kernel}}, T_{\text{comm}}) + (1 - \rho_c) \cdot \min(T_{\text{kernel}}, T_{\text{comm}})$$
+  $$
+  T_{\text{total}} = \max(T_{\text{kernel}}, T_{\text{comm}}) + (1 - \rho_c) \cdot \min(T_{\text{kernel}}, T_{\text{comm}})
+  $$
 
 ---
 
