@@ -67,6 +67,19 @@ Full architecture guides, design decisions, research notes, and analytical roofl
 
 ---
 
+## Research Roadmap
+
+ATLAS-GlassBox is an ongoing research project focused on transparent, extensible, and multi-objective GPU compilation. The following directions describe an evolving research agenda, not fixed release milestones.
+
+- **Physical GPU Validation** — Validate analytical models, generated kernels, and compiler optimizations through measurements on physical NVIDIA and AMD GPUs.
+- **Glass-Box Optimization** — Develop optimization auditing, verification classification, benchmark provenance, and user-controllable Pareto-based candidate selection.
+- **External Kernel Interoperability** — Explore integrating external kernel ecosystems such as NVIDIA CUTLASS 3.x and Triton CuTe into ATLAS's unified analysis, verification, and multi-objective evaluation framework.
+- **Extensible Compiler Ecosystem** — Evolve the IR, compiler passes, backend interfaces, and runtime to accommodate new GPU architectures, kernel implementations, and optimization techniques.
+
+This roadmap is intentionally open-ended. ATLAS-GlassBox is not organized around a predefined completion point, but around continuous exploration, experimentation, and refinement.
+
+---
+
 ## AI-Assisted Development Disclosure
 
 AI tools were used as supporting tools in selected parts of the ATLAS-GlassBox research and development process. Their role is described below to make the development workflow transparent.
