@@ -26,17 +26,17 @@ To eliminate repeated `cudaMalloc`/`hipMalloc` synchronization stalls during GEM
 
 ## 3. Distributed GEMM Sharding & Flux Overlap (`runtime/distributed/communicator.h`)
 
-`plan_distributed_gemm(spec, target)` partitions $`(M, N, K)`$ across $`P = \text{world\_size}`$ GPUs and models collective latency using `target.interconnect_bandwidth_gbps` ($`BW_{\text{link}}`$):
+`plan_distributed_gemm(spec, target)` partitions $`(M, N, K)`$` across `$`P = \text{world\_size}`$ GPUs and models collective latency using `target.interconnect_bandwidth_gbps` ($`BW_{\text{link}}`$):
 
 | `GemmShardingKind` | Local Per-Rank Shape | Collective Op | Comm Volume / Rank | Latency Formula (`estimated_comm_us`) | Overlap Ratio |
 | :--- | :--- | :--- | :--- | :--- | :-: |
-| `kReplicated` | $`(M, N, K)`$ | `none` | $`0`$ | $`0`$ | `0.00` |
-| `kRowParallel` | $`(M, N, \lceil K/P \rceil)`$ | `all_reduce` | $`M \cdot N \cdot b_{\text{out}}`$ | $`\frac{2(P-1)}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
-| `kSplitK` | $`(M, N, \lceil K/P \rceil)`$ | `all_reduce` | $`M \cdot N \cdot b_{\text{out}}`$ | $`\frac{2(P-1)}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
-| `kColumnParallel` | $`(M, \lceil N/P \rceil, K)`$ | `all_gather` | $`M \cdot N \cdot b_{\text{out}}`$ | $`\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
-| `kSumma2D` | $`(\lceil M/S \rceil, \lceil N/S \rceil, \lceil K/S \rceil)`$, $`S=\lfloor\sqrt{P}\rfloor`$ | `all_gather_2d` | $`(M_{\text{loc}}K + K N_{\text{loc}}) \cdot b_{\text{in}}`$ | $`\frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
-| `kFusedAllGatherGemm` | $`(M, \lceil N/P \rceil, K)`$ | `fused_all_gather_gemm` | $`M \cdot K \cdot b_{\text{in}}`$ | $`\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | **`0.72`** |
-| `kFusedGemmReduceScatter` | $`(M, N, \lceil K/P \rceil)`$ | `fused_gemm_reduce_scatter` | $`M \cdot N \cdot b_{\text{out}}`$ | $`\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | **`0.75`** |
+| `kReplicated` | $`(M, N, K)`$ | `none` | $`0`$` | `$`0`$ | `0.00` |
+| `kRowParallel` | $`(M, N, \lceil K/P \rceil)`$ | `all_reduce` | $`M \cdot N \cdot b_{\text{out}}`$` | `$`\frac{2(P-1)}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
+| `kSplitK` | $`(M, N, \lceil K/P \rceil)`$ | `all_reduce` | $`M \cdot N \cdot b_{\text{out}}`$` | `$`\frac{2(P-1)}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
+| `kColumnParallel` | $`(M, \lceil N/P \rceil, K)`$ | `all_gather` | $`M \cdot N \cdot b_{\text{out}}`$` | `$`\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
+| `kSumma2D` | $`(\lceil M/S \rceil, \lceil N/S \rceil, \lceil K/S \rceil)`$`, `$`S=\lfloor\sqrt{P}\rfloor`$ | `all_gather_2d` | $`(M_{\text{loc}}K + K N_{\text{loc}}) \cdot b_{\text{in}}`$` | `$`\frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | `0.00` |
+| `kFusedAllGatherGemm` | $`(M, \lceil N/P \rceil, K)`$ | `fused_all_gather_gemm` | $`M \cdot K \cdot b_{\text{in}}`$` | `$`\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | **`0.72`** |
+| `kFusedGemmReduceScatter` | $`(M, N, \lceil K/P \rceil)`$ | `fused_gemm_reduce_scatter` | $`M \cdot N \cdot b_{\text{out}}`$` | `$`\frac{P-1}{P} \cdot \frac{\text{bytes}}{BW_{\text{link}} \cdot 10^3}`$ | **`0.75`** |
 
 ### Why Flux-Style Overlap Matters at B200 / MI300X Speeds (Analytical Estimate)
 Under the analytical roofline + collective model (`ESTIMATED_MODEL`, unverified on physical hardware), serialized collective epilogues quickly dominate runtime on high-TFLOPS GPUs. For `4096 × 4096 × 16384` FP16 on 8× B200 (1800 GB/s nominal NVLink 5.0):
