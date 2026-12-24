@@ -36,10 +36,16 @@ ATLAS explicitly models five physical GPU address spaces:
 
 1. **Staged Element Width (FP8 Upcast Guard)**:
    - On targets with `supports_native_fp8 == false` (**A100, CDNA1, CDNA2**), 1-byte FP8 inputs are staged as 2-byte FP16 in SMEM/LDS:
-     $$\text{staged\_bytes} = \begin{cases} 2 & \text{if } \neg \text{native\_fp8} \land \text{elem\_bytes} = 1 \\ \text{elem\_bytes} & \text{otherwise} \end{cases}$$
+     $$
+     \text{staged\_bytes} = \begin{cases} 2 & \text{if } \neg \text{native\_fp8} \land \text{elem\_bytes} = 1 \\ \text{elem\_bytes} & \text{otherwise} \end{cases}
+     $$
 2. **128-Byte Aligned Stage & Ring Buffer Footprint**:
-   $$\text{stage\_bytes} = \left\lceil \frac{(B_M B_K + B_N B_K) \cdot \text{staged\_bytes}}{128} \right\rceil \times 128$$
-   $$\text{shared\_mem\_bytes} = \text{stage\_bytes} \times \text{stages} + (\text{use\_tma} ? 64 \cdot \text{stages} : 0)$$
+   $$
+   \text{stage\_bytes} = \left\lceil \frac{(B_M B_K + B_N B_K) \cdot \text{staged\_bytes}}{128} \right\rceil \times 128
+   $$
+   $$
+   \text{shared\_mem\_bytes} = \text{stage\_bytes} \times \text{stages} + (\text{use\_tma} ? 64 \cdot \text{stages} : 0)
+   $$
 3. **Blackwell TMEM vs Register Accumulators**:
    - When `sched.use_tmem && target.tensor_memory_bytes_per_sm > 0` (**B200**):
      - `tmem_bytes = block_m * block_n * 4` (FP32 accumulators stored in TMEM)
@@ -51,7 +57,9 @@ ATLAS explicitly models five physical GPU address spaces:
    - `fits_hardware` requires all four bounds simultaneously:
      `shared_mem_bytes <= max_shared_mem_per_block`, `tmem_bytes <= tensor_memory_bytes_per_sm`, `registers_per_thread <= max_registers_per_thread`, `threads_per_block <= max_threads_per_block`.
    - Active blocks per SM/CU:
-     $$\text{active\_blocks} = \min\!\left(\left\lfloor\frac{\text{SMEM}_{\max}}{\text{SMEM}}\right\rfloor,\ \left\lfloor\frac{\text{Regs}_{\text{CU}}}{\text{regs/thr} \cdot \text{threads}}\right\rfloor,\ \left\lfloor\frac{2 \cdot \text{max\_threads}}{\text{threads}}\right\rfloor\right)$$
+     $$
+     \text{active\_blocks} = \min\!\left(\left\lfloor\frac{\text{SMEM}_{\max}}{\text{SMEM}}\right\rfloor,\ \left\lfloor\frac{\text{Regs}_{\text{CU}}}{\text{regs/thr} \cdot \text{threads}}\right\rfloor,\ \left\lfloor\frac{2 \cdot \text{max\_threads}}{\text{threads}}\right\rfloor\right)
+     $$
 
 ---
 
