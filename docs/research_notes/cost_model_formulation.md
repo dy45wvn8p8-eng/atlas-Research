@@ -46,7 +46,7 @@ T_{\text{compute}} = \frac{2 m n k}{\text{eff\_tflops} \cdot 10^6}, \qquad T_{\t
 T_{\text{kernel}} = \max(T_{\text{compute}}, T_{\text{memory}}) + (1 - \rho_{\text{pipe}}) \cdot \min(T_{\text{compute}}, T_{\text{memory}}) + T_{\text{fixup}}
 ```
 - For serialized collectives (`row_parallel`, `column_parallel`, `summa_2d`): $`T_{\text{total}} = T_{\text{kernel}} + T_{\text{comm}}`$.
-- For Flux-overlapped collectives (`fused_ag_gemm` $`\rho_c = 0.72`$, `fused_gemm_rs` $`\rho_c = 0.75`$):
+- For Flux-overlapped collectives (`fused_ag_gemm` $`\rho_c = 0.72`$`, `fused_gemm_rs` `$`\rho_c = 0.75`$):
   ```math
   T_{\text{total}} = \max(T_{\text{kernel}}, T_{\text{comm}}) + (1 - \rho_c) \cdot \min(T_{\text{kernel}}, T_{\text{comm}})
   ```
