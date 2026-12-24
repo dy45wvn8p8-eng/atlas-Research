@@ -157,7 +157,7 @@ struct SelectionPolicy {
 
 To avoid **decision fatigue**, ATLAS never dumps all 16,896 candidates to the user:
 1. **Feasibility Filter**: Prunes candidates violating hardware SMEM/LDS/TMEM/register limits and records pruning counts with explicit reasons (e.g., *"Pruned 18 configs: exceeded 64 KB LDS on CDNA1/2/3"*).
-2. **4D Non-Dominated Sorting**: A candidate $`A`$` dominates `$`B`$` iff `$`A`$ is at least as good on all objectives and strictly better on at least one:
+2. **4D Non-Dominated Sorting**: A candidate $``A``$ dominates $``B``$ iff $``A``$ is at least as good on all objectives and strictly better on at least one:
    - Minimize `total_us` (latency)
    - Minimize `workspace_bytes` (extra HBM memory)
    - Minimize `numerical_risk_rank` (`0 = deterministic FP32/FP16`, `1 = non-deterministic Stream-K/Split-K`, `2 = quantized FP8 / fast-math`)
