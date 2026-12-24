@@ -31,9 +31,9 @@ To bridge polyhedral `AffineMap`s with NVIDIA CUTLASS 3.x CuTe tensor core tilin
 
 ### Core Operations & Invariants
 - **Bitwise Swizzle (`SwizzleDescriptor`)**: Defaults to identity `Swizzle<0,0,0>`, supports signed `shift` (right-shift for `S >= 0`, left-shift for `S < 0`), and enforces `abs(S) >= B` plus `M + |S| + B <= 63` (self-inverse involution, no shift UB):
-  $$
+  ```math
   \text{Swizzle}_{B,M,S}(x) = x \oplus \operatorname{shiftr}\!\left(x \mathbin{\&} \bigl((2^B - 1) \ll (M + \max(0, S))\bigr),\; S\right)
-  $$
+  ```
 - **Triton ↔ CuTe ↔ NVMMAShared Bridge (`TritonSwizzleSpec`, `NvmmaSwizzleMode`)**: Maps `swizzlingByteWidth ∈ {0, 32, 64, 128}` to byte-level `Swizzle<{0,1,2,3}, 4, 3>` and derives `perPhase > 1` on narrow rows (e.g., 32B CDNA1 BF16 `block_k=16` → `perPhase=4, maxPhase=2, Swizzle<1,3,3>`; 64B A100/CDNA2/CDNA3 FP16 `block_k=32` → `perPhase=2, maxPhase=4, Swizzle<2,3,3>`) so swizzled columns never spill across row boundaries.
 - **GF(2) Audit Map (`Gf2LinearMap`)**: Represents $`L(x) = \bigoplus_{i: x_i=1} \text{bases}[i]`$ with XOR Gaussian elimination (`rank_gf2`, `is_bijective`, `is_involution`).
 - **Strict CuTe Coalescing (`coalesce()` vs `coalesce_row_major()` vs `is_contiguous()`)**: `coalesce()` strictly preserves CuTe's colexicographic 1D mapping (`L.crd2idx_1d(i)`), fusing `(s0, d0)` and `(s1, d1)` only when `d1 == s0 * d0` (so row-major `(128, 64):(64, 1)` stays rank 2; use `coalesce_row_major()` for lexicographic merging or `is_contiguous()` for span checks).
