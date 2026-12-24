@@ -6,7 +6,7 @@
 
 ## 1. Hardware Specifications & Computed Roofline Ridge Points
 
-Ridge point = $\frac{\text{Peak TFLOPS} \times 10^3}{\text{HBM BW (GB/s)}}$ (FLOPs / HBM byte). Any GEMM with Arithmetic Intensity (AI) above the ridge point is **Compute-Bound**; below is **Memory-Bandwidth-Bound**.
+Ridge point = $`\frac{\text{Peak TFLOPS} \times 10^3}{\text{HBM BW (GB/s)}}`$ (FLOPs / HBM byte). Any GEMM with Arithmetic Intensity (AI) above the ridge point is **Compute-Bound**; below is **Memory-Bandwidth-Bound**.
 
 | Target | Arch | SMs/CUs | HBM BW | FP16 Peak (Ridge) | BF16 Peak (Ridge) | FP8 Peak (Ridge) | Interconnect |
 | :--- | :--- | ---: | ---: | :--- | :--- | :--- | :--- |
