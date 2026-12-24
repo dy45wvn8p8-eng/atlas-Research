@@ -27,17 +27,17 @@ To bridge polyhedral `AffineMap`s with NVIDIA CUTLASS 3.x CuTe tensor core tilin
 
 ### Upstream Attribution
 - **NVIDIA CUTLASS 3.x (CuTe, BSD-3-Clause)**: `include/cute/swizzle.hpp` (`Swizzle<BBits, MBase, SShift>`, `yyy_msk`/`zzz_msk`, `abs(SShift) >= BBits`, signed shifts), `include/cute/layout.hpp` & `media/docs/cpp/cute/02_layout_algebra.md` (`coalesce`, `complement`, `composition`, `logical_divide`, `cosize`), `include/cute/atom/mma_traits_sm90_gmma.hpp` (`Swizzle<{0,1,2,3}, 4, 3>` byte atoms), and `include/cute/atom/mma_traits_sm100.hpp` (`ThrID = Layout<_1>` single-thread async issue).
-- **OpenAI Triton (MIT)**: `include/triton/Dialect/TritonGPU/IR/TritonGPUAttrDefs.td` (`SwizzledSharedEncodingAttr` `vec`/`perPhase`/`maxPhase`/`order`, `NVMMASharedEncodingAttr` `swizzlingByteWidth ∈ {0, 32, 64, 128}`) and `include/triton/Tools/LinearLayout.h` ($\mathbb{F}_2$ XOR-linear basis map).
+- **OpenAI Triton (MIT)**: `include/triton/Dialect/TritonGPU/IR/TritonGPUAttrDefs.td` (`SwizzledSharedEncodingAttr` `vec`/`perPhase`/`maxPhase`/`order`, `NVMMASharedEncodingAttr` `swizzlingByteWidth ∈ {0, 32, 64, 128}`) and `include/triton/Tools/LinearLayout.h` ($`\mathbb{F}_2`$ XOR-linear basis map).
 
 ### Core Operations & Invariants
 - **Bitwise Swizzle (`SwizzleDescriptor`)**: Defaults to identity `Swizzle<0,0,0>`, supports signed `shift` (right-shift for `S >= 0`, left-shift for `S < 0`), and enforces `abs(S) >= B` plus `M + |S| + B <= 63` (self-inverse involution, no shift UB):
-  $$
+  ```math
   \text{Swizzle}_{B,M,S}(x) = x \oplus \operatorname{shiftr}\!\left(x \mathbin{\&} \bigl((2^B - 1) \ll (M + \max(0, S))\bigr),\; S\right)
-  $$
+  ```
 - **Triton ↔ CuTe ↔ NVMMAShared Bridge (`TritonSwizzleSpec`, `NvmmaSwizzleMode`)**: Maps `swizzlingByteWidth ∈ {0, 32, 64, 128}` to byte-level `Swizzle<{0,1,2,3}, 4, 3>` and derives `perPhase > 1` on narrow rows (e.g., 32B CDNA1 BF16 `block_k=16` → `perPhase=4, maxPhase=2, Swizzle<1,3,3>`; 64B A100/CDNA2/CDNA3 FP16 `block_k=32` → `perPhase=2, maxPhase=4, Swizzle<2,3,3>`) so swizzled columns never spill across row boundaries.
-- **GF(2) Audit Map (`Gf2LinearMap`)**: Represents $L(x) = \bigoplus_{i: x_i=1} \text{bases}[i]$ with XOR Gaussian elimination (`rank_gf2`, `is_bijective`, `is_involution`).
+- **GF(2) Audit Map (`Gf2LinearMap`)**: Represents $`L(x) = \bigoplus_{i: x_i=1} \text{bases}[i]`$ with XOR Gaussian elimination (`rank_gf2`, `is_bijective`, `is_involution`).
 - **Strict CuTe Coalescing (`coalesce()` vs `coalesce_row_major()` vs `is_contiguous()`)**: `coalesce()` strictly preserves CuTe's colexicographic 1D mapping (`L.crd2idx_1d(i)`), fusing `(s0, d0)` and `(s1, d1)` only when `d1 == s0 * d0` (so row-major `(128, 64):(64, 1)` stays rank 2; use `coalesce_row_major()` for lexicographic merging or `is_contiguous()` for span checks).
-- **Layout Algebra (`complement`, `composition`, `logical_divide`, `zipped_divide`)**: Implements $\text{logical\_divide}(L, T) = L \circ (T, \text{complement}(T, |L|))$, mode-specific tiling rejecting non-divisible extents unless `allow_padding = true`, swizzle-aware `cosize()` (exact prefix max via `max_swizzled_offset()` for `S >= 0`), and `to_affine_map()` lowering consumed directly by `SwizzlingPass`.
+- **Layout Algebra (`complement`, `composition`, `logical_divide`, `zipped_divide`)**: Implements $`\text{logical\_divide}(L, T) = L \circ (T, \text{complement}(T, |L|))`$, mode-specific tiling rejecting non-divisible extents unless `allow_padding = true`, swizzle-aware `cosize()` (exact prefix max via `max_swizzled_offset()` for `S >= 0`), and `to_affine_map()` lowering consumed directly by `SwizzlingPass`.
 
 ---
 
@@ -48,9 +48,9 @@ Both NVIDIA Shared Memory and AMD LDS organize on-chip SRAM into **32 banks × 4
 ### Simulation Model in `analyze_bank_conflicts()`
 For a 128-bit vector load (`ldmatrix.sync.aligned` on NVIDIA or `ds_read_b128` on AMD):
 - Each thread reads `words_per_thread = 16 / 4 = 4` consecutive 32-bit bank words.
-- One conflict-free hardware phase services `phase_threads = 32 / 4 = 8` threads (`t = 0..7`), issuing $8 \times 4 = 32$ words simultaneously.
+- One conflict-free hardware phase services `phase_threads = 32 / 4 = 8` threads (`t = 0..7`), issuing $`8 \times 4 = 32`$ words simultaneously.
 - Each thread reads row `t` at column `0` (`dims = {t, 0}`), mapping words `base_word + w` (`w = 0..3`) to `bank = word % 32`.
-- Conflict way-count equals $\max_{b \in [0,31]} |\{\text{distinct words hitting bank } b\}|$.
+- Conflict way-count equals $`\max_{b \in [0,31]} |\{\text{distinct words hitting bank } b\}|`$.
 
 ### Proof: Linear vs. XOR-Swizzled FP16 Tile (`leading_dim = 64`, `elem_bytes = 2`)
 1. **Linear Row-Major (`AffineMap::make_row_major_2d(64)`)**:
