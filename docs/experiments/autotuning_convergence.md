@@ -50,7 +50,7 @@
 
 ## 4. CPU FP64 Reference & Numerical Verification (`autotuning/validation/`)
 
-- **`compute_reference_gemm()`** (`reference_runner.cpp`): Computes exact `double`-precision accumulation $D_{ij} = \text{Epilogue}\bigl(\alpha \sum_k A_{ik} B_{kj} + \beta C_{ij}\bigr)$ supporting `None`, `Bias`, `BiasReLU`, `BiasGELU`, and `ResidualAdd`.
+- **`compute_reference_gemm()`** (`reference_runner.cpp`): Computes exact `double`-precision accumulation $`D_{ij} = \text{Epilogue}\bigl(\alpha \sum_k A_{ik} B_{kj} + \beta C_{ij}\bigr)`$ supporting `None`, `Bias`, `BiasReLU`, `BiasGELU`, and `ResidualAdd`.
 - **`check_numerical_accuracy()`** (`numerical_checker.cpp`): Checks every element for `std::isfinite` (rejecting NaN/Inf immediately), computes `max_abs_error`, `max_rel_error`, and `cosine_similarity`, and applies dtype-calibrated default tolerances when `atol`/`rtol` are omitted:
 
 | `ScalarType` | Default `atol` | Default `rtol` | Pass Condition |
