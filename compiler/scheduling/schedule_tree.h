@@ -2,8 +2,9 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include "backends/common/target_info.h"
 #include "compiler/scheduling/tile_scheduler.h"
+#include "ir/core/ir_node.h"
+#include "ir/gpu/target_info.h"
 #include "ir/tensor/tensor_ops.h"
 
 namespace atlas::compiler::scheduling {
@@ -80,9 +81,14 @@ void apply_pipeline(ScheduleTree& tree, uint32_t stages);
 void apply_split_k(ScheduleTree& tree, uint32_t split_k);
 void apply_sharding(ScheduleTree& tree, ir::tensor::GemmShardingKind sharding, uint32_t world_size);
 
-// Generates an architecture-calibrated initial GEMM schedule for H100/H200/B200/CDNA2/CDNA3.
+// Generates an architecture-calibrated initial GEMM schedule for A100/H100/H200/B200/CDNA1/2/3.
 ScheduleTree generate_initial_gemm_schedule(const ir::tensor::GemmSpec& spec,
                                             const backends::TargetInfo& target);
+
+// Recovers the active (potentially autotuned or user-overridden) GEMM schedule carried by a lowered IR Region.
+GemmSchedule recover_schedule_from_region(const ir::Region& region,
+                                          const ir::tensor::GemmSpec& spec,
+                                          const backends::TargetInfo& target);
 
 // Backward-compatible overload generating a default Hopper H100 GEMM schedule.
 ScheduleTree generate_initial_schedule();

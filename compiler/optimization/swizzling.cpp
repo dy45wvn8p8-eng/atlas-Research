@@ -85,7 +85,14 @@ void run_swizzling(ir::Region& region, CompileContext* ctx) {
     }
     analysis::BankConflictReport report;
     swizzle_in_region(region, geom, report);
-    if (ctx) ctx->bank_conflicts = report;
+    if (ctx) {
+        ctx->bank_conflicts = report;
+        const uint32_t elem_bytes = std::max(1u, ir::Type{ctx->gemm_spec.input_dtype, 1}.byte_size());
+        const uint32_t staged_bytes = (!ctx->target.supports_native_fp8 && elem_bytes == 1u) ? 2u : elem_bytes;
+        const auto row_spec = ir::affine::TritonSwizzleSpec::from_tile(
+            geom.default_ld, staged_bytes, geom.num_banks, geom.bank_width_bytes, 16u, geom.max_swizzle_bits);
+        region.set_attr("sched_swizzle_bits", static_cast<int64_t>(row_spec.swizzle_bits()));
+    }
 }
 
 } // namespace atlas::compiler::optimization

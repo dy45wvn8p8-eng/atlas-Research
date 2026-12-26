@@ -60,6 +60,10 @@ inline std::vector<TargetInfo> all_supported_targets() {
     };
 }
 
+// Factory helpers implemented in NVIDIA and AMD backend translation units.
+std::unique_ptr<BackendInterface> create_nvidia_backend();
+std::unique_ptr<BackendInterface> create_amd_backend();
+
 // Extensible registry mapping hardware vendors to backend factory functions.
 class BackendRegistry {
 public:
@@ -74,8 +78,22 @@ public:
         factories_[static_cast<uint8_t>(vendor)] = std::move(factory);
     }
 
-    std::unique_ptr<BackendInterface> create(Vendor vendor) const {
+    bool has_backend(Vendor vendor) const {
+        return factories_.find(static_cast<uint8_t>(vendor)) != factories_.end();
+    }
+
+    std::unique_ptr<BackendInterface> create(Vendor vendor) {
         auto it = factories_.find(static_cast<uint8_t>(vendor));
+        if (it == factories_.end()) {
+            // Ensure built-in vendor factories are bound even when linked from static archives.
+            if (vendor == Vendor::kNVIDIA) {
+                register_backend(Vendor::kNVIDIA, &create_nvidia_backend);
+                it = factories_.find(static_cast<uint8_t>(vendor));
+            } else if (vendor == Vendor::kAMD) {
+                register_backend(Vendor::kAMD, &create_amd_backend);
+                it = factories_.find(static_cast<uint8_t>(vendor));
+            }
+        }
         if (it == factories_.end()) {
             throw std::runtime_error("No backend registered for requested GPU vendor");
         }
@@ -85,10 +103,6 @@ public:
 private:
     std::unordered_map<uint8_t, FactoryFn> factories_;
 };
-
-// Factory helpers implemented in NVIDIA and AMD backend translation units.
-std::unique_ptr<BackendInterface> create_nvidia_backend();
-std::unique_ptr<BackendInterface> create_amd_backend();
 
 // On-disk JIT binary cache utilities keyed by source hash and target arch.
 std::string compute_jit_cache_key(const std::string& source, const std::string& arch_name);

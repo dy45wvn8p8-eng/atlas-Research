@@ -20,7 +20,9 @@ KernelSignature build_gemm_kernel_signature(const std::string& kernel_name,
 
     int64_t eff_m = spec.m;
     int64_t eff_n = spec.n;
-    if (sched.world_size > 1 && sched.sharding == ir::tensor::GemmShardingKind::kColumnParallel) {
+    if (sched.world_size > 1 &&
+        (sched.sharding == ir::tensor::GemmShardingKind::kColumnParallel ||
+         sched.sharding == ir::tensor::GemmShardingKind::kFusedAllGatherGemm)) {
         eff_n = (spec.n + sched.world_size - 1) / sched.world_size;
     } else if (sched.world_size > 1 && sched.sharding == ir::tensor::GemmShardingKind::kSumma2D) {
         uint32_t side = 1;

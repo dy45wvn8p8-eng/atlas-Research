@@ -63,11 +63,21 @@ ir::tensor::GemmShardingKind parse_sharding(const char* name) {
     return ir::tensor::GemmShardingKind::kReplicated;
 }
 
+struct ScheduleOverrides {
+    int block_m = 0;
+    int block_n = 0;
+    int block_k = 0;
+    int stages = 0;
+    int swizzle_bits = -1;
+    int split_k = 0;
+};
+
 // Runs the complete Tensor->Affine->GPU->Vendor GEMM compilation and autotuning pipeline.
 std::string compile_gemm_pipeline_json(int64_t m, int64_t n, int64_t k,
                                        const char* dtype_str, const char* target_str,
                                        const char* epilogue_str, const char* sharding_str,
-                                       int world_size, bool run_autotune) {
+                                       int world_size, bool run_autotune,
+                                       ScheduleOverrides overrides = {}) {
     auto target = backends::resolve_target_info(target_str ? target_str : "h100");
     ir::tensor::GemmSpec spec;
     spec.m = m;
@@ -79,9 +89,20 @@ std::string compile_gemm_pipeline_json(int64_t m, int64_t n, int64_t k,
     spec.epilogue = parse_epilogue(epilogue_str);
     spec.sharding = parse_sharding(sharding_str);
     spec.world_size = static_cast<uint32_t>(world_size > 0 ? world_size : 1);
+    if (overrides.split_k > 0) spec.split_k = static_cast<uint32_t>(overrides.split_k);
 
     // Optional autotuning selects the best tile, pipeline depth, and split-K configuration.
     auto sched_tree = compiler::scheduling::generate_initial_gemm_schedule(spec, target);
+    if (overrides.block_m > 0) compiler::scheduling::apply_split(sched_tree, "m", overrides.block_m);
+    if (overrides.block_n > 0) compiler::scheduling::apply_split(sched_tree, "n", overrides.block_n);
+    if (overrides.block_k > 0) compiler::scheduling::apply_split(sched_tree, "k", overrides.block_k);
+    if (overrides.stages > 0) compiler::scheduling::apply_pipeline(sched_tree, static_cast<uint32_t>(overrides.stages));
+    if (overrides.swizzle_bits >= 0) {
+        compiler::scheduling::apply_swizzle(sched_tree, static_cast<uint32_t>(overrides.swizzle_bits));
+    }
+    if (overrides.split_k > 0) {
+        compiler::scheduling::apply_split_k(sched_tree, static_cast<uint32_t>(overrides.split_k));
+    }
     autotuning::TuningConfig chosen_cfg;
     chosen_cfg.block_tile_m = sched_tree.schedule().block_m;
     chosen_cfg.block_tile_n = sched_tree.schedule().block_n;
@@ -130,16 +151,14 @@ std::string compile_gemm_pipeline_json(int64_t m, int64_t n, int64_t k,
     auto pm = compiler::optimization::build_gemm_pass_pipeline();
     pm.run(region, cctx);
 
-    auto backend = (target.vendor == backends::Vendor::kNVIDIA)
-                       ? backends::create_nvidia_backend()
-                       : backends::create_amd_backend();
+    auto backend = backends::BackendRegistry::instance().create(target.vendor);
     backend->lower_to_target_ir(region, target);
     std::string ir_dump = ir::region_to_string(region);
     std::string source = backend->generate_source(region, target);
     auto binary = backend->compile_to_binary(source, target);
     auto loaded = runtime::load_binary_module(binary);
     const auto& klib = generated::KernelLibrary::instance();
-    std::string target_key = target_str ? target_str : "h100";
+    const std::string target_key = backends::canonical_target_key(target.arch);
     const auto* matched_lib_kernel = klib.select_best(
         target_key, ir::Type::scalar_name(spec.input_dtype), "tn",
         ir::tensor::epilogue_name(spec.epilogue), ir::tensor::sharding_name(spec.sharding), m, n, k);
@@ -206,6 +225,24 @@ char* atlas_compile_gemm_json(int64_t m, int64_t n, int64_t k,
     try {
         std::string res = atlas::frontend::compile_gemm_pipeline_json(
             m, n, k, dtype, target, epilogue, sharding, world_size, run_autotune != 0);
+        return atlas::frontend::dup_cstr(res);
+    } catch (const std::exception& ex) {
+        std::string err = std::string("{\"error\":\"") + ex.what() + "\"}";
+        return atlas::frontend::dup_cstr(err);
+    }
+}
+
+// Extended C ABI entry point forwarding explicit Python Schedule overrides (0 / -1 = auto).
+char* atlas_compile_gemm_with_schedule_json(int64_t m, int64_t n, int64_t k,
+                                            const char* dtype, const char* target,
+                                            const char* epilogue, const char* sharding,
+                                            int world_size, int run_autotune,
+                                            int block_m, int block_n, int block_k,
+                                            int stages, int swizzle_bits, int split_k) {
+    try {
+        atlas::frontend::ScheduleOverrides ov{block_m, block_n, block_k, stages, swizzle_bits, split_k};
+        std::string res = atlas::frontend::compile_gemm_pipeline_json(
+            m, n, k, dtype, target, epilogue, sharding, world_size, run_autotune != 0, ov);
         return atlas::frontend::dup_cstr(res);
     } catch (const std::exception& ex) {
         std::string err = std::string("{\"error\":\"") + ex.what() + "\"}";

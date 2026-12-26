@@ -3,7 +3,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
-#include "backends/common/target_info.h"
+#include "ir/gpu/target_info.h"
 #include "compiler/scheduling/schedule_tree.h"
 #include "ir/tensor/tensor_ops.h"
 

@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
-#include "backends/common/target_info.h"
+#include "ir/gpu/target_info.h"
 
 namespace atlas::compiler::scheduling {
 

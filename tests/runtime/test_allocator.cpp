@@ -7,6 +7,21 @@
 int main() {
     using namespace atlas::runtime;
 
+    // Verify CUDA and HIP DeviceAPI abstractions.
+    auto cuda_dev = create_cuda_device(2, "sm_100a");
+    assert(cuda_dev->device_count() == 2);
+    cuda_dev->set_device(1);
+    assert(cuda_dev->current_device() == 1);
+    assert(cuda_dev->properties(1).arch_name == "sm_100a");
+    assert(cuda_dev->total_memory(1) == 192ull * 1024ull * 1024ull * 1024ull);
+
+    auto hip_dev = create_hip_device(2, "gfx942");
+    assert(hip_dev->device_count() == 2);
+    hip_dev->set_device(1);
+    assert(hip_dev->current_device() == 1);
+    assert(hip_dev->properties(1).arch_name == "gfx942");
+    assert(hip_dev->total_memory(1) == 192ull * 1024ull * 1024ull * 1024ull);
+
     // Verify CachingAllocator 256B alignment and free-list block reuse.
     auto alloc = create_caching_allocator();
     void* p1 = alloc->allocate(4096, 256);

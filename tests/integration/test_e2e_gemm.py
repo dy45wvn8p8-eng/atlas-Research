@@ -1,5 +1,6 @@
 # End-to-end GEMM compilation, autotuning, and kernel library dispatch across all 7 GPU targets.
 import os
+import re
 import sys
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -36,6 +37,38 @@ def test_gemm_all_seven_targets():
         assert art.epilogue == "bias_gelu"
         assert art.library_total_kernels > 15000
         assert art.matched_library_kernel.startswith(f"atlas_{target}_")
+
+        # Verify autotuned tile & pipeline stages match both lowered IR and emitted CUDA/HIP source.
+        bm_src = int(re.search(r"kBlockM\s*=\s*(\d+)", art.source).group(1))
+        bn_src = int(re.search(r"kBlockN\s*=\s*(\d+)", art.source).group(1))
+        bk_src = int(re.search(r"kBlockK\s*=\s*(\d+)", art.source).group(1))
+        st_src = int(re.search(r"kStages\s*=\s*(\d+)", art.source).group(1))
+        assert (bm_src, bn_src, bk_src, st_src) == (art.block_m, art.block_n, art.block_k, art.stages), (
+            f"Source schedule mismatch on {target}: {(bm_src, bn_src, bk_src, st_src)} vs "
+            f"{(art.block_m, art.block_n, art.block_k, art.stages)}"
+        )
+        # Verify emitted host SMEM / LDS reservation covers the staged tiles of the emitted kernel.
+        staged_needed = (bm_src * bk_src + bn_src * bk_src) * 2 * st_src
+        m_smem = re.search(r"(?:const size_t smem_bytes = |lds_raw\[)(\d+)", art.source)
+        assert m_smem is not None and int(m_smem.group(1)) >= staged_needed
+
+    # Verify mixed-case target name still matches canonical KernelLibrary entries.
+    art_upper = atlas.compile_gemm(4096, 4096, 4096, dtype="fp16", target="H100", epilogue="bias_gelu")
+    assert art_upper.matched_library_kernel.startswith("atlas_h100_")
+
+    # Verify explicit Python Schedule overrides propagate into compiled artifact and emitted source.
+    sched = atlas.Schedule().tile("m", 64).tile("n", 128).tile("k", 32).pipeline("k", 4).set_split_k(2).shard("row_parallel", 4)
+
+    @atlas.kernel(target="h100", autotune=False, schedule=sched)
+    def custom_sched_gemm(A, B):
+        return atlas.matmul(A, B)
+
+    art_sched = custom_sched_gemm(a, b)
+    assert (art_sched.block_m, art_sched.block_n, art_sched.block_k) == (64, 128, 32)
+    assert art_sched.stages == 4 and art_sched.split_k == 2
+    assert art_sched.sharding == "row_parallel" and art_sched.world_size == 4
+    assert "kBlockM = 64;" in art_sched.source and "kBlockN = 128;" in art_sched.source
+    assert "kBlockK = 32;" in art_sched.source and "kStages = 4;" in art_sched.source
 
     assert "cp.async.cg.shared.global" in artifacts["a100"].source
     assert "ldmatrix.sync.aligned" in artifacts["a100"].source

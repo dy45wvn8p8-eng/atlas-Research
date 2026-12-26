@@ -72,6 +72,14 @@ def _load_bridge_library() -> ctypes.CDLL:
                 ctypes.c_char_p, ctypes.c_int, ctypes.c_int,
             ]
             lib.atlas_compile_gemm_json.restype = ctypes.c_void_p
+            lib.atlas_compile_gemm_with_schedule_json.argtypes = [
+                ctypes.c_int64, ctypes.c_int64, ctypes.c_int64,
+                ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                ctypes.c_char_p, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ]
+            lib.atlas_compile_gemm_with_schedule_json.restype = ctypes.c_void_p
             lib.atlas_free_string.argtypes = [ctypes.c_void_p]
             lib.atlas_free_string.restype = None
             return lib
@@ -81,19 +89,35 @@ def _load_bridge_library() -> ctypes.CDLL:
 # Direct Python wrapper calling the C++ ATLAS GEMM compiler and autotuner pipeline.
 def compile_gemm(m: int, n: int, k: int, dtype: str = "fp16", target: str = "h100",
                  epilogue: str = "none", sharding: str = "replicated",
-                 world_size: int = 1, autotune: bool = True) -> CompiledGemmArtifact:
+                 world_size: int = 1, autotune: bool = True,
+                 block_m: int = 0, block_n: int = 0, block_k: int = 0,
+                 stages: int = 0, swizzle_bits: int = -1, split_k: int = 0) -> CompiledGemmArtifact:
     if target.lower() not in SUPPORTED_TARGETS:
         raise ValueError(f"Unsupported target '{target}'. Supported: {SUPPORTED_TARGETS}")
     lib = _load_bridge_library()
-    raw_ptr = lib.atlas_compile_gemm_json(
-        int(m), int(n), int(k),
-        dtype.encode("utf-8"),
-        target.encode("utf-8"),
-        epilogue.encode("utf-8"),
-        sharding.encode("utf-8"),
-        int(world_size),
-        1 if autotune else 0,
-    )
+    has_overrides = any((block_m > 0, block_n > 0, block_k > 0, stages > 0, swizzle_bits >= 0, split_k > 0))
+    if has_overrides:
+        raw_ptr = lib.atlas_compile_gemm_with_schedule_json(
+            int(m), int(n), int(k),
+            dtype.encode("utf-8"),
+            target.encode("utf-8"),
+            epilogue.encode("utf-8"),
+            sharding.encode("utf-8"),
+            int(world_size),
+            1 if autotune else 0,
+            int(block_m), int(block_n), int(block_k),
+            int(stages), int(swizzle_bits), int(split_k),
+        )
+    else:
+        raw_ptr = lib.atlas_compile_gemm_json(
+            int(m), int(n), int(k),
+            dtype.encode("utf-8"),
+            target.encode("utf-8"),
+            epilogue.encode("utf-8"),
+            sharding.encode("utf-8"),
+            int(world_size),
+            1 if autotune else 0,
+        )
     if not raw_ptr:
         raise RuntimeError("ATLAS C++ bridge returned null payload")
     try:
@@ -135,8 +159,31 @@ class JITKernel:
         eff_autotune = self.autotune if autotune is None else autotune
         eff_sharding = sharding or self.schedule.sharding
         eff_world = world_size if world_size is not None else self.schedule.world_size
+        # Extract explicit tile/pipeline/swizzle/split_k directives from Schedule.
+        ov_bm = ov_bn = ov_bk = ov_stages = 0
+        ov_swizzle = -1
+        ov_split_k = self.schedule.split_k if self.schedule.split_k > 1 else 0
+        for p in self.schedule.primitives:
+            op = p.get("op")
+            if op == "tile":
+                axis = str(p.get("axis", "")).lower()
+                factor = int(p.get("factor", 0))
+                if axis == "m":
+                    ov_bm = factor
+                elif axis == "n":
+                    ov_bn = factor
+                elif axis == "k":
+                    ov_bk = factor
+            elif op == "pipeline":
+                ov_stages = int(p.get("stages", 0))
+            elif op == "swizzle":
+                ov_swizzle = int(p.get("bits", -1))
+            elif op == "split_k":
+                ov_split_k = int(p.get("factor", 0))
+
         cache_key = (geom.m, geom.n, geom.k, geom.input_dtype.value, eff_target,
-                     parsed.epilogue, eff_sharding, eff_world, eff_autotune)
+                     parsed.epilogue, eff_sharding, eff_world, eff_autotune,
+                     ov_bm, ov_bn, ov_bk, ov_stages, ov_swizzle, ov_split_k)
         if cache_key not in self.compiled_cache:
             self.compiled_cache[cache_key] = compile_gemm(
                 geom.m, geom.n, geom.k,
@@ -146,6 +193,12 @@ class JITKernel:
                 sharding=eff_sharding,
                 world_size=eff_world,
                 autotune=eff_autotune,
+                block_m=ov_bm,
+                block_n=ov_bn,
+                block_k=ov_bk,
+                stages=ov_stages,
+                swizzle_bits=ov_swizzle,
+                split_k=ov_split_k,
             )
         return self.compiled_cache[cache_key]
 

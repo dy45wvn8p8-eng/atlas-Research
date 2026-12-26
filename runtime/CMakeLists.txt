@@ -14,3 +14,4 @@ add_library(atlas_runtime STATIC
     distributed/ipc_p2p.cpp
 )
 target_include_directories(atlas_runtime PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(atlas_runtime PUBLIC atlas_ir)

@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include "autotuning/modeling/cost_model.h"
 #include "autotuning/search/search_space.h"
@@ -26,7 +27,7 @@ int main() {
     assert(cdna2.arch_name == "gfx90a" && cdna2.supports_direct_global_to_lds && !cdna2.supports_native_fp8);
     assert(cdna3.arch_name == "gfx942" && cdna3.supports_native_fp8 && cdna3.xcd_count == 8);
 
-    auto backend = create_amd_backend();
+    auto backend = BackendRegistry::instance().create(Vendor::kAMD);
 
     // Verify CDNA1 native BF16 k=4 MFMA + VGPR-staged LDS + AGPR readback.
     {
@@ -68,6 +69,11 @@ int main() {
         spec.output_dtype = ScalarType::kFP16;
         spec.epilogue = tensor::EpilogueKind::kBiasReLU;
 
+        auto space = SearchSpace::generate_for_gemm(spec, target);
+        AnalyticalRooflineModel model(target, spec);
+        auto res = run_grid_search(spec, target, space, model);
+        assert(res.evaluated_count > 0 && res.predicted_tflops > 50.0);
+
         Value* a = ctx.create_tensor_value(spec.input_dtype, {spec.m, spec.k}, "A");
         Value* b = ctx.create_tensor_value(spec.input_dtype, {spec.k, spec.n}, "B");
         Value* d = ctx.create_tensor_value(spec.output_dtype, {spec.m, spec.n}, "D");
@@ -77,13 +83,19 @@ int main() {
         cctx.ir_ctx = &ctx;
         cctx.target = target;
         cctx.gemm_spec = spec;
-        cctx.schedule_tree = scheduling::generate_initial_gemm_schedule(spec, target);
+        cctx.schedule_tree = scheduling::ScheduleTree(res.best_config.to_schedule(spec, target));
 
         auto pm = optimization::build_gemm_pass_pipeline();
         pm.run(region, cctx);
         backend->lower_to_target_ir(region, target);
 
         std::string hip_src = backend->generate_source(region, target);
+        // Verify autotuned tile & stage parameters propagate identically into emitted HIP source.
+        assert(hip_src.find("kBlockM = " + std::to_string(res.best_config.block_tile_m) + ";") != std::string::npos);
+        assert(hip_src.find("kBlockN = " + std::to_string(res.best_config.block_tile_n) + ";") != std::string::npos);
+        assert(hip_src.find("kBlockK = " + std::to_string(res.best_config.block_tile_k) + ";") != std::string::npos);
+        assert(hip_src.find("kStages = " + std::to_string(res.best_config.pipeline_stages) + ";") != std::string::npos);
+        assert(hip_src.find("stage = (stage + 1) % kStages;") != std::string::npos);
         assert(hip_src.find("__builtin_amdgcn_sched_group_barrier") != std::string::npos);
         if (target.arch == TargetArch::kAmdCDNA3) {
             assert(hip_src.find("__builtin_amdgcn_mfma_f32_16x16x32_fp8_fp8") != std::string::npos);
@@ -97,10 +109,26 @@ int main() {
         auto mod = atlas::runtime::load_binary_module(bin);
         assert(mod.loaded && mod.metadata.arch == target.arch_name);
 
-        auto space = SearchSpace::generate_for_gemm(spec, target);
-        AnalyticalRooflineModel model(target, spec);
-        auto res = run_grid_search(spec, target, space, model);
-        assert(res.evaluated_count > 0 && res.predicted_tflops > 50.0);
+        if (target.arch == TargetArch::kAmdCDNA3) {
+            // Verify TuningDatabase save/reload roundtrip fidelity.
+            std::string db_path = (std::filesystem::temp_directory_path() / "atlas_test_tuning_db.tsv").string();
+            TuningDatabase db_out(db_path);
+            std::string key = TuningDatabase::make_key(target, spec);
+            db_out.upsert(key, res.best_config, res.best_cost_us, res.predicted_tflops);
+            assert(db_out.save());
+
+            TuningDatabase db_in(db_path);
+            assert(db_in.load() && db_in.entry_count() == 1);
+            TuningConfig loaded_cfg;
+            double loaded_tflops = 0.0;
+            assert(db_in.query(key, loaded_cfg, &loaded_tflops));
+            assert(loaded_cfg.block_tile_m == res.best_config.block_tile_m);
+            assert(loaded_cfg.block_tile_n == res.best_config.block_tile_n);
+            assert(loaded_cfg.block_tile_k == res.best_config.block_tile_k);
+            assert(loaded_cfg.pipeline_stages == res.best_config.pipeline_stages);
+            assert(loaded_tflops > 50.0);
+            std::filesystem::remove(db_path);
+        }
     }
 
     // Verify materialized generated/ kernel library covers CDNA1, CDNA2, and CDNA3.

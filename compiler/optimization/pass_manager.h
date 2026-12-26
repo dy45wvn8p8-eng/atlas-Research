@@ -4,7 +4,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "backends/common/target_info.h"
+#include "ir/gpu/target_info.h"
 #include "compiler/scheduling/schedule_tree.h"
 #include "ir/affine/affine_map.h"
 #include "ir/affine/affine_ops.h"

@@ -15,9 +15,10 @@ All C++ libraries form a strict directed acyclic graph (defined in `CMakeLists.t
 ```mermaid
 flowchart LR
     IR["atlas_ir (ir/)"] --> COMP["atlas_compiler (compiler/)"]
+    IR --> RT["atlas_runtime (runtime/)"]
     COMP --> BACK["atlas_backends (backends/)"]
     BACK --> AUTO["atlas_autotuning (autotuning/)"]
-    RT["atlas_runtime (runtime/)"] --> AUTO
+    RT --> AUTO
     AUTO --> BR["atlas_bridge / atlas_pybind_bridge (frontend/parser/)"]
     KLIB["atlas_kernel_library (generated/)"] --> BR
     BR --> PY["Python DSL & Benchmarks (frontend/dsl/, benchmarks/)"]
@@ -68,6 +69,7 @@ flowchart LR
 - [001_dialect_separation.md](./design_decisions/001_dialect_separation.md) — Why `ir/nvidia` and `ir/amd` stay isolated below `ir/gpu`.
 - [002_bufferization_design.md](./design_decisions/002_bufferization_design.md) — Value-semantic Tensor → MemRef lowering, in-place reuse, and shared-memory interval aliasing.
 - [003_glassbox_pareto_selection.md](./design_decisions/003_glassbox_pareto_selection.md) — Glass-Box audit log and Pareto policy selection design decision.
+- [004_dependency_and_pipeline_wiring_fixes.md](./design_decisions/004_dependency_and_pipeline_wiring_fixes.md) — Independent dependency audit findings and fixes (breaking `compiler <-> backends` cycle, autotuner/IR-to-codegen schedule propagation, `Schedule` API forwarding, `BackendRegistry` & `KernelLibrary` dispatch).
 
 ### Experiments & Analytical Projections (`docs/experiments/`)
 - [gemm_roofline_analysis.md](./experiments/gemm_roofline_analysis.md) — Analytical roofline ridge points, **Analytical Model — Not Hardware Measurements** 7-target FP16/BF16/FP8 1-GPU vs 8-GPU scale-out projections, and NCU/rocprof profiling scripts for future hardware validation.

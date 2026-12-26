@@ -31,9 +31,12 @@ void tile_gemm_loops(ir::Region& region, optimization::CompileContext& ctx) {
     int64_t eff_n = spec.n;
     int64_t eff_k = spec.k;
     if (sched.world_size > 1) {
-        if (sched.sharding == ir::tensor::GemmShardingKind::kRowParallel) {
+        if (sched.sharding == ir::tensor::GemmShardingKind::kRowParallel ||
+            sched.sharding == ir::tensor::GemmShardingKind::kSplitK ||
+            sched.sharding == ir::tensor::GemmShardingKind::kFusedGemmReduceScatter) {
             eff_k = (spec.k + sched.world_size - 1) / sched.world_size;
-        } else if (sched.sharding == ir::tensor::GemmShardingKind::kColumnParallel) {
+        } else if (sched.sharding == ir::tensor::GemmShardingKind::kColumnParallel ||
+                   sched.sharding == ir::tensor::GemmShardingKind::kFusedAllGatherGemm) {
             eff_n = (spec.n + sched.world_size - 1) / sched.world_size;
         } else if (sched.sharding == ir::tensor::GemmShardingKind::kSumma2D) {
             uint32_t side = 1;
@@ -102,6 +105,22 @@ void tile_gemm_loops(ir::Region& region, optimization::CompileContext& ctx) {
     region.set_attr("gemm_epilogue", std::string(ir::tensor::epilogue_name(spec.epilogue)));
     region.set_attr("gemm_sharding", std::string(ir::tensor::sharding_name(sched.sharding)));
     region.set_attr("world_size", static_cast<int64_t>(sched.world_size));
+    // Persist the active (autotuned or user-supplied) schedule on the IR region for downstream codegen.
+    region.set_attr("sched_block_m", static_cast<int64_t>(sched.block_m));
+    region.set_attr("sched_block_n", static_cast<int64_t>(sched.block_n));
+    region.set_attr("sched_block_k", static_cast<int64_t>(sched.block_k));
+    region.set_attr("sched_pipeline_stages", static_cast<int64_t>(sched.pipeline_stages));
+    region.set_attr("sched_swizzle_bits", static_cast<int64_t>(sched.swizzle_bits));
+    region.set_attr("sched_num_warps", static_cast<int64_t>(sched.num_warps));
+    region.set_attr("sched_threads_per_block", static_cast<int64_t>(sched.threads_per_block));
+    region.set_attr("sched_cluster_m", static_cast<int64_t>(sched.cluster_m));
+    region.set_attr("sched_cluster_n", static_cast<int64_t>(sched.cluster_n));
+    region.set_attr("sched_split_k", static_cast<int64_t>(sched.split_k));
+    region.set_attr("sched_warp_specialized", sched.warp_specialized);
+    region.set_attr("sched_use_tma", sched.use_tma);
+    region.set_attr("sched_use_tmem", sched.use_tmem);
+    region.set_attr("sched_use_lds_direct_load", sched.use_lds_direct_load);
+    region.set_attr("sched_xcd_swizzle", sched.xcd_swizzle);
 }
 
 // Tiles a standalone AffineForOp loop by updating its outer step to tile_size.

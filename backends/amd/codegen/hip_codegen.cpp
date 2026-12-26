@@ -57,11 +57,15 @@ std::string emit_hip_source(const ir::Region& region, const TargetInfo& target) 
     const bool is_cdna3 = (target.arch == TargetArch::kAmdCDNA3);
     const bool is_fp8 = ir::Type{spec.input_dtype, 1}.is_fp8();
 
-    auto sched_tree = compiler::scheduling::generate_initial_gemm_schedule(spec, target);
-    const auto& sched = sched_tree.schedule();
+    const auto sched = compiler::scheduling::recover_schedule_from_region(region, spec, target);
+    spec.sharding = sched.sharding;
+    spec.split_k = sched.split_k;
     const uint32_t staged_bytes = (!is_cdna3 && is_fp8) ? 2u : ir::Type{spec.input_dtype, 1}.byte_size();
-    const size_t lds_bytes = static_cast<size_t>(
+    const size_t min_lds_bytes = static_cast<size_t>(
         (sched.block_m * sched.block_k + sched.block_n * sched.block_k) * staged_bytes * sched.pipeline_stages);
+    const size_t lds_bytes = std::max(
+        min_lds_bytes,
+        static_cast<size_t>(region.get_attr_or<int64_t>("dynamic_shared_bytes", static_cast<int64_t>(min_lds_bytes))));
 
     std::string kernel_name = "atlas_gemm_" + target.device_name + "_" +
                               ir::Type::scalar_name(spec.input_dtype);
@@ -154,7 +158,7 @@ std::string emit_hip_source(const ir::Region& region, const TargetInfo& target) 
             e.emit_line("__builtin_amdgcn_sched_group_barrier(0x020, 1, 0);");
             e.emit_line("__builtin_amdgcn_sched_group_barrier(0x100, 2, 0);");
             e.emit_line("__builtin_amdgcn_sched_group_barrier(0x008, 4, 0);");
-            e.emit_line("stage ^= 1;");
+            e.emit_line("stage = (stage + 1) % kStages;");
             e.emit_line("__builtin_amdgcn_s_barrier();");
         }
 

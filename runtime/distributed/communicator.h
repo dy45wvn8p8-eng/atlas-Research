@@ -4,7 +4,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "backends/common/target_info.h"
+#include "ir/gpu/target_info.h"
 #include "ir/tensor/tensor_ops.h"
 
 namespace atlas::runtime::distributed {

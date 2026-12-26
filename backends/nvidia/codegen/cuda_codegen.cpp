@@ -112,14 +112,18 @@ std::string emit_cuda_source(const ir::Region& region, const TargetInfo& target)
     spec.epilogue = parse_epilogue(region.get_attr_or<std::string>("gemm_epilogue", "none"));
     spec.world_size = static_cast<uint32_t>(region.get_attr_or<int64_t>("world_size", 1));
 
-    auto sched_tree = compiler::scheduling::generate_initial_gemm_schedule(spec, target);
-    const auto& sched = sched_tree.schedule();
+    const auto sched = compiler::scheduling::recover_schedule_from_region(region, spec, target);
+    spec.sharding = sched.sharding;
+    spec.split_k = sched.split_k;
     const bool is_fp8 = ir::Type{spec.input_dtype, 1}.is_fp8();
     const ir::ScalarType stage_dtype = (!target.supports_native_fp8 && is_fp8) ? ir::ScalarType::kFP16 : spec.input_dtype;
-    size_t smem_bytes = static_cast<size_t>(region.get_attr_or<int64_t>(
-        "dynamic_shared_bytes",
-        static_cast<int64_t>((sched.block_m * sched.block_k + sched.block_n * sched.block_k) *
-                             ir::Type{stage_dtype, 1}.byte_size() * sched.pipeline_stages + 512)));
+    const size_t min_smem_bytes =
+        static_cast<size_t>((sched.block_m * sched.block_k + sched.block_n * sched.block_k) *
+                            ir::Type{stage_dtype, 1}.byte_size() * sched.pipeline_stages) +
+        (sched.use_tma ? static_cast<size_t>(((sched.pipeline_stages * 64u + 127u) / 128u) * 128u) : 0u);
+    size_t smem_bytes = std::max(
+        min_smem_bytes,
+        static_cast<size_t>(region.get_attr_or<int64_t>("dynamic_shared_bytes", static_cast<int64_t>(min_smem_bytes))));
 
     std::string kernel_name = "atlas_gemm_" + target.device_name + "_" +
                               ir::Type::scalar_name(spec.input_dtype);

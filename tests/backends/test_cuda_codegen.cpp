@@ -27,7 +27,7 @@ int main() {
     assert(h200.arch_name == "sm_90a" && h200.hbm_bandwidth_gbps == 4800.0);
     assert(b200.arch_name == "sm_100a" && b200.tensor_memory_bytes_per_sm == 256u * 1024u);
 
-    auto backend = create_nvidia_backend();
+    auto backend = BackendRegistry::instance().create(Vendor::kNVIDIA);
 
     for (const auto& target : {a100, h100, h200, b200}) {
         IRContext ctx;
@@ -41,6 +41,11 @@ int main() {
         spec.output_dtype = ScalarType::kFP16;
         spec.epilogue = tensor::EpilogueKind::kBiasGELU;
 
+        auto space = SearchSpace::generate_for_gemm(spec, target);
+        AnalyticalRooflineModel model(target, spec);
+        auto grid = run_grid_search(spec, target, space, model);
+        assert(grid.evaluated_count > 0 && grid.predicted_tflops > 200.0);
+
         Value* a = ctx.create_tensor_value(spec.input_dtype, {spec.m, spec.k}, "A");
         Value* b = ctx.create_tensor_value(spec.input_dtype, {spec.k, spec.n}, "B");
         Value* d = ctx.create_tensor_value(spec.output_dtype, {spec.m, spec.n}, "D");
@@ -50,13 +55,18 @@ int main() {
         cctx.ir_ctx = &ctx;
         cctx.target = target;
         cctx.gemm_spec = spec;
-        cctx.schedule_tree = scheduling::generate_initial_gemm_schedule(spec, target);
+        cctx.schedule_tree = scheduling::ScheduleTree(grid.best_config.to_schedule(spec, target));
 
         auto pm = optimization::build_gemm_pass_pipeline();
         pm.run(region, cctx);
         backend->lower_to_target_ir(region, target);
 
         std::string cuda_src = backend->generate_source(region, target);
+        // Verify autotuned tile & stage parameters propagate identically into emitted CUDA source.
+        assert(cuda_src.find("kBlockM = " + std::to_string(grid.best_config.block_tile_m) + ";") != std::string::npos);
+        assert(cuda_src.find("kBlockN = " + std::to_string(grid.best_config.block_tile_n) + ";") != std::string::npos);
+        assert(cuda_src.find("kBlockK = " + std::to_string(grid.best_config.block_tile_k) + ";") != std::string::npos);
+        assert(cuda_src.find("kStages = " + std::to_string(grid.best_config.pipeline_stages) + ";") != std::string::npos);
         if (target.arch == TargetArch::kNvidiaA100) {
             assert(cuda_src.find("cp.async.cg.shared.global") != std::string::npos);
             assert(cuda_src.find("ldmatrix.sync.aligned") != std::string::npos);
@@ -73,10 +83,10 @@ int main() {
         auto mod = atlas::runtime::load_binary_module(bin);
         assert(mod.loaded && mod.metadata.arch == target.arch_name);
 
-        auto space = SearchSpace::generate_for_gemm(spec, target);
-        AnalyticalRooflineModel model(target, spec);
-        auto grid = run_grid_search(spec, target, space, model);
-        assert(grid.evaluated_count > 0 && grid.predicted_tflops > 200.0);
+        if (target.arch == TargetArch::kNvidiaH100) {
+            auto evo = run_evolutionary_search(spec, target, space, model, 5, 8, 42);
+            assert(evo.evaluated_count > 0 && evo.predicted_tflops > 200.0);
+        }
     }
 
     // Verify materialized generated/ kernel library indexes all 4 NVIDIA targets.
