@@ -33,7 +33,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -59,9 +59,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -69,12 +71,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -111,7 +115,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -137,9 +141,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -147,12 +153,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -189,7 +197,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -215,9 +223,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -225,12 +235,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -268,7 +280,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -294,9 +306,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -304,12 +318,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -347,7 +363,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -373,9 +389,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -383,12 +401,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -426,7 +446,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -452,9 +472,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -462,12 +484,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -505,7 +529,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -531,9 +555,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -541,12 +567,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -585,7 +613,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -611,9 +639,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -621,12 +651,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -665,7 +697,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -691,9 +723,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -701,12 +735,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -745,7 +781,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -771,9 +807,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -781,12 +819,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -825,7 +865,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -851,9 +891,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -861,12 +903,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -906,7 +950,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -932,9 +976,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -942,12 +988,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -987,7 +1035,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1013,9 +1061,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1023,12 +1073,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1066,7 +1118,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1092,9 +1144,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1102,12 +1156,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1145,7 +1201,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1171,9 +1227,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1181,12 +1239,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1225,7 +1285,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1251,9 +1311,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1261,12 +1323,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c1_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1305,7 +1369,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1332,9 +1396,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1342,12 +1408,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1384,7 +1452,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1411,9 +1479,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1421,12 +1491,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1463,7 +1535,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1490,9 +1562,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1500,12 +1574,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1543,7 +1619,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1570,9 +1646,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1580,12 +1658,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1623,7 +1703,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1650,9 +1730,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1660,12 +1742,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1703,7 +1787,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1730,9 +1814,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1740,12 +1826,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1783,7 +1871,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1810,9 +1898,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1820,12 +1910,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1864,7 +1956,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1891,9 +1983,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1901,12 +1995,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -1945,7 +2041,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -1972,9 +2068,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -1982,12 +2080,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2026,7 +2126,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2053,9 +2153,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2063,12 +2165,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2107,7 +2211,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2134,9 +2238,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2144,12 +2250,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2189,7 +2297,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2216,9 +2324,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2226,12 +2336,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2271,7 +2383,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2298,9 +2410,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2308,12 +2422,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2351,7 +2467,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2378,9 +2494,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2388,12 +2506,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2431,7 +2551,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2458,9 +2578,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2468,12 +2590,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2512,7 +2636,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2539,9 +2663,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2549,12 +2675,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s3_c2_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2593,7 +2721,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2619,9 +2747,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2629,12 +2759,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2671,7 +2803,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2697,9 +2829,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2707,12 +2841,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2749,7 +2885,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2775,9 +2911,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2785,12 +2923,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2828,7 +2968,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2854,9 +2994,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2864,12 +3006,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2907,7 +3051,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -2933,9 +3077,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -2943,12 +3089,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -2986,7 +3134,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3012,9 +3160,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3022,12 +3172,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3065,7 +3217,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3091,9 +3243,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3101,12 +3255,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3145,7 +3301,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3171,9 +3327,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3181,12 +3339,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3225,7 +3385,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3251,9 +3411,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3261,12 +3423,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3305,7 +3469,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3331,9 +3495,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3341,12 +3507,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3385,7 +3553,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3411,9 +3579,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3421,12 +3591,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3466,7 +3638,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3492,9 +3664,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3502,12 +3676,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3547,7 +3723,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3573,9 +3749,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3583,12 +3761,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3626,7 +3806,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3652,9 +3832,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3662,12 +3844,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3705,7 +3889,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3731,9 +3915,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3741,12 +3927,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3785,7 +3973,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3811,9 +3999,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3821,12 +4011,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c1_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3865,7 +4057,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3892,9 +4084,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3902,12 +4096,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -3944,7 +4140,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -3971,9 +4167,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -3981,12 +4179,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4023,7 +4223,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4050,9 +4250,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4060,12 +4262,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4103,7 +4307,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4130,9 +4334,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4140,12 +4346,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4183,7 +4391,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4210,9 +4418,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4220,12 +4430,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4263,7 +4475,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4290,9 +4502,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4300,12 +4514,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4343,7 +4559,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4370,9 +4586,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4380,12 +4598,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4424,7 +4644,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4451,9 +4671,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4461,12 +4683,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4505,7 +4729,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4532,9 +4756,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4542,12 +4768,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4586,7 +4814,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4613,9 +4841,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4623,12 +4853,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4667,7 +4899,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4694,9 +4926,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4704,12 +4938,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4749,7 +4985,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4776,9 +5012,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4786,12 +5024,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4831,7 +5071,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4858,9 +5098,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4868,12 +5110,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4911,7 +5155,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -4938,9 +5182,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -4948,12 +5194,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -4991,7 +5239,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5018,9 +5266,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5028,12 +5278,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5072,7 +5324,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5099,9 +5351,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5109,12 +5363,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x64_s4_c2_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5153,7 +5409,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5179,9 +5435,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5189,12 +5447,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5231,7 +5491,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5257,9 +5517,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5267,12 +5529,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5309,7 +5573,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5335,9 +5599,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5345,12 +5611,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5388,7 +5656,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5414,9 +5682,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5424,12 +5694,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5467,7 +5739,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5493,9 +5765,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5503,12 +5777,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5546,7 +5822,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5572,9 +5848,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5582,12 +5860,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5625,7 +5905,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5651,9 +5931,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5661,12 +5943,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5705,7 +5989,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5731,9 +6015,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5741,12 +6027,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5785,7 +6073,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5811,9 +6099,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5821,12 +6111,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5865,7 +6157,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5891,9 +6183,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5901,12 +6195,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -5945,7 +6241,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -5971,9 +6267,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -5981,12 +6279,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6026,7 +6326,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6052,9 +6352,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6062,12 +6364,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6107,7 +6411,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6133,9 +6437,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6143,12 +6449,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6186,7 +6494,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6212,9 +6520,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6222,12 +6532,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6265,7 +6577,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6291,9 +6603,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6301,12 +6615,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6345,7 +6661,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6371,9 +6687,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6381,12 +6699,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c1_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6425,7 +6745,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6452,9 +6772,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6462,12 +6784,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6504,7 +6828,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6531,9 +6855,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6541,12 +6867,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6583,7 +6911,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6610,9 +6938,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6620,12 +6950,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6663,7 +6995,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6690,9 +7022,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6700,12 +7034,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6743,7 +7079,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6770,9 +7106,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6780,12 +7118,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6823,7 +7163,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6850,9 +7190,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6860,12 +7202,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6903,7 +7247,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -6930,9 +7274,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -6940,12 +7286,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -6984,7 +7332,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7011,9 +7359,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7021,12 +7371,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7065,7 +7417,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7092,9 +7444,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7102,12 +7456,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7146,7 +7502,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7173,9 +7529,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7183,12 +7541,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7227,7 +7587,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7254,9 +7614,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7264,12 +7626,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7309,7 +7673,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7336,9 +7700,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7346,12 +7712,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7391,7 +7759,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7418,9 +7786,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7428,12 +7798,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7471,7 +7843,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7498,9 +7870,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7508,12 +7882,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7551,7 +7927,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7578,9 +7954,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7588,12 +7966,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7632,7 +8012,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7659,9 +8039,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7669,12 +8051,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s3_c2_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7713,7 +8097,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7739,9 +8123,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7749,12 +8135,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7791,7 +8179,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7817,9 +8205,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7827,12 +8217,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7869,7 +8261,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7895,9 +8287,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7905,12 +8299,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -7948,7 +8344,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -7974,9 +8370,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -7984,12 +8382,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8027,7 +8427,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8053,9 +8453,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8063,12 +8465,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8106,7 +8510,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8132,9 +8536,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8142,12 +8548,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8185,7 +8593,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8211,9 +8619,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8221,12 +8631,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8265,7 +8677,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8291,9 +8703,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8301,12 +8715,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8345,7 +8761,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8371,9 +8787,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8381,12 +8799,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8425,7 +8845,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8451,9 +8871,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8461,12 +8883,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8505,7 +8929,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8531,9 +8955,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8541,12 +8967,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8586,7 +9014,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8612,9 +9040,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8622,12 +9052,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8667,7 +9099,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8693,9 +9125,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8703,12 +9137,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8746,7 +9182,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8772,9 +9208,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8782,12 +9220,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8825,7 +9265,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8851,9 +9291,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8861,12 +9303,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8905,7 +9349,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -8931,9 +9375,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -8941,12 +9387,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c1_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -8985,7 +9433,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9012,9 +9460,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9022,12 +9472,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9064,7 +9516,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9091,9 +9543,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9101,12 +9555,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9143,7 +9599,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9170,9 +9626,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9180,12 +9638,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9223,7 +9683,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9250,9 +9710,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9260,12 +9722,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9303,7 +9767,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9330,9 +9794,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9340,12 +9806,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9383,7 +9851,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9410,9 +9878,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9420,12 +9890,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9463,7 +9935,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9490,9 +9962,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9500,12 +9974,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9544,7 +10020,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9571,9 +10047,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9581,12 +10059,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9625,7 +10105,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9652,9 +10132,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9662,12 +10144,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9706,7 +10190,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9733,9 +10217,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9743,12 +10229,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9787,7 +10275,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9814,9 +10302,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9824,12 +10314,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9869,7 +10361,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9896,9 +10388,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9906,12 +10400,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -9951,7 +10447,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -9978,9 +10474,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -9988,12 +10486,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10031,7 +10531,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10058,9 +10558,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10068,12 +10570,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10111,7 +10615,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10138,9 +10642,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_fused_ag_gemm
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10148,12 +10654,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_fused_ag_gemm
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10192,7 +10700,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10219,9 +10727,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_fused_gemm_rs
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10229,12 +10739,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x64_s4_c2_stream_k_residual_add_fused_gemm_rs
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10273,7 +10785,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10299,9 +10811,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10309,12 +10823,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10351,7 +10867,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10377,9 +10893,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10387,12 +10905,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10429,7 +10949,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10455,9 +10975,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10465,12 +10987,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10508,7 +11032,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10534,9 +11058,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10544,12 +11070,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10587,7 +11115,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10613,9 +11141,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10623,12 +11153,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10666,7 +11198,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10692,9 +11224,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10702,12 +11236,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10745,7 +11281,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10771,9 +11307,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10781,12 +11319,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10825,7 +11365,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10851,9 +11391,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10861,12 +11403,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10905,7 +11449,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -10931,9 +11475,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -10941,12 +11487,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -10985,7 +11533,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11011,9 +11559,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11021,12 +11571,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11065,7 +11617,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11091,9 +11643,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11101,12 +11655,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11146,7 +11702,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11172,9 +11728,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11182,12 +11740,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11227,7 +11787,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11253,9 +11813,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11263,12 +11825,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11306,7 +11870,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11332,9 +11896,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11342,12 +11908,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11385,7 +11953,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11411,9 +11979,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11421,12 +11991,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11465,7 +12037,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11491,9 +12063,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11501,12 +12075,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c1_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11545,7 +12121,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11572,9 +12148,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11582,12 +12160,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11624,7 +12204,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11651,9 +12231,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11661,12 +12243,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11703,7 +12287,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11730,9 +12314,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11740,12 +12326,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11783,7 +12371,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11810,9 +12398,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11820,12 +12410,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11863,7 +12455,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11890,9 +12482,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11900,12 +12494,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -11943,7 +12539,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -11970,9 +12566,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -11980,12 +12578,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12023,7 +12623,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12050,9 +12650,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12060,12 +12662,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12104,7 +12708,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12131,9 +12735,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12141,12 +12747,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12185,7 +12793,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12212,9 +12820,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12222,12 +12832,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12266,7 +12878,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12293,9 +12905,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12303,12 +12917,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12347,7 +12963,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12374,9 +12990,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12384,12 +13002,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12429,7 +13049,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12456,9 +13076,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12466,12 +13088,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12511,7 +13135,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12538,9 +13162,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12548,12 +13174,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12591,7 +13219,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12618,9 +13246,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12628,12 +13258,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12671,7 +13303,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12698,9 +13330,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12708,12 +13342,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12752,7 +13388,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12779,9 +13415,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12789,12 +13427,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s3_c2_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12833,7 +13473,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12859,9 +13499,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12869,12 +13511,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12911,7 +13555,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -12937,9 +13581,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -12947,12 +13593,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -12989,7 +13637,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13015,9 +13663,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13025,12 +13675,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13068,7 +13720,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13094,9 +13746,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13104,12 +13758,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13147,7 +13803,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13173,9 +13829,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13183,12 +13841,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13226,7 +13886,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13252,9 +13912,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13262,12 +13924,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13305,7 +13969,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13331,9 +13995,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13341,12 +14007,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13385,7 +14053,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13411,9 +14079,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13421,12 +14091,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13465,7 +14137,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13491,9 +14163,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13501,12 +14175,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13545,7 +14221,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13571,9 +14247,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13581,12 +14259,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13625,7 +14305,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13651,9 +14331,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13661,12 +14343,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13706,7 +14390,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13732,9 +14416,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13742,12 +14428,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13787,7 +14475,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13813,9 +14501,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13823,12 +14513,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13866,7 +14558,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13892,9 +14584,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13902,12 +14596,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -13945,7 +14641,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -13971,9 +14667,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -13981,12 +14679,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14025,7 +14725,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14051,9 +14751,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14061,12 +14763,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c1_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14105,7 +14809,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14132,9 +14836,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14142,12 +14848,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14184,7 +14892,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14211,9 +14919,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14221,12 +14931,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14263,7 +14975,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14290,9 +15002,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14300,12 +15014,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14343,7 +15059,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14370,9 +15086,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14380,12 +15098,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14423,7 +15143,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14450,9 +15170,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14460,12 +15182,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14503,7 +15227,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14530,9 +15254,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14540,12 +15266,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14583,7 +15311,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14610,9 +15338,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14620,12 +15350,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14664,7 +15396,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14691,9 +15423,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14701,12 +15435,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14745,7 +15481,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14772,9 +15508,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14782,12 +15520,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14826,7 +15566,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14853,9 +15593,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14863,12 +15605,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14907,7 +15651,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -14934,9 +15678,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -14944,12 +15690,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -14989,7 +15737,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15016,9 +15764,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15026,12 +15776,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15071,7 +15823,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15098,9 +15850,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15108,12 +15862,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15151,7 +15907,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15178,9 +15934,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15188,12 +15946,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15231,7 +15991,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15258,9 +16018,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15268,12 +16030,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15312,7 +16076,7 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15339,9 +16103,11 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15349,12 +16115,14 @@ void atlas_b200_fp8_e4m3_tn_128x128x128_s4_c2_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15393,7 +16161,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15419,9 +16187,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15429,12 +16199,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15471,7 +16243,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15497,9 +16269,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15507,12 +16281,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15549,7 +16325,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15575,9 +16351,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15585,12 +16363,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15628,7 +16408,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15654,9 +16434,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15664,12 +16446,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15707,7 +16491,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15733,9 +16517,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15743,12 +16529,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15786,7 +16574,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15812,9 +16600,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15822,12 +16612,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15865,7 +16657,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15891,9 +16683,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15901,12 +16695,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -15945,7 +16741,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -15971,9 +16767,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -15981,12 +16779,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16025,7 +16825,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16051,9 +16851,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16061,12 +16863,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16105,7 +16909,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16131,9 +16935,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16141,12 +16947,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16185,7 +16993,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16211,9 +17019,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16221,12 +17031,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16266,7 +17078,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16292,9 +17104,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16302,12 +17116,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16347,7 +17163,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16373,9 +17189,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16383,12 +17201,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16426,7 +17246,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16452,9 +17272,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16462,12 +17284,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16505,7 +17329,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16531,9 +17355,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16541,12 +17367,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16585,7 +17413,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16611,9 +17439,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16621,12 +17451,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c1_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16665,7 +17497,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16692,9 +17524,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16702,12 +17536,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16744,7 +17580,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16771,9 +17607,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16781,12 +17619,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16823,7 +17663,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16850,9 +17690,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16860,12 +17702,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16903,7 +17747,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -16930,9 +17774,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -16940,12 +17786,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -16983,7 +17831,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17010,9 +17858,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17020,12 +17870,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17063,7 +17915,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17090,9 +17942,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17100,12 +17954,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17143,7 +17999,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17170,9 +18026,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17180,12 +18038,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17224,7 +18084,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17251,9 +18111,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17261,12 +18123,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17305,7 +18169,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17332,9 +18196,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17342,12 +18208,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17386,7 +18254,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17413,9 +18281,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17423,12 +18293,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17467,7 +18339,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17494,9 +18366,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17504,12 +18378,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17549,7 +18425,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17576,9 +18452,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17586,12 +18464,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17631,7 +18511,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17658,9 +18538,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17668,12 +18550,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17711,7 +18595,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17738,9 +18622,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17748,12 +18634,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17791,7 +18679,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17818,9 +18706,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17828,12 +18718,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17872,7 +18764,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17899,9 +18791,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17909,12 +18803,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s3_c2_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -17953,7 +18849,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -17979,9 +18875,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -17989,12 +18887,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18031,7 +18931,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18057,9 +18957,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18067,12 +18969,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18109,7 +19013,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18135,9 +19039,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18145,12 +19051,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18188,7 +19096,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18214,9 +19122,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18224,12 +19134,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18267,7 +19179,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18293,9 +19205,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18303,12 +19217,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18346,7 +19262,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18372,9 +19288,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18382,12 +19300,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18425,7 +19345,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18451,9 +19371,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18461,12 +19383,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18505,7 +19429,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18531,9 +19455,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18541,12 +19467,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18585,7 +19513,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18611,9 +19539,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18621,12 +19551,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18665,7 +19597,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18691,9 +19623,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18701,12 +19635,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18745,7 +19681,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18771,9 +19707,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18781,12 +19719,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18826,7 +19766,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18852,9 +19792,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18862,12 +19804,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18907,7 +19851,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -18933,9 +19877,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -18943,12 +19889,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -18986,7 +19934,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19012,9 +19960,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19022,12 +19972,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19065,7 +20017,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19091,9 +20043,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19101,12 +20055,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19145,7 +20101,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19171,9 +20127,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19181,12 +20139,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c1_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19225,7 +20185,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19252,9 +20212,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19262,12 +20224,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19304,7 +20268,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19331,9 +20295,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19341,12 +20307,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19383,7 +20351,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19410,9 +20378,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19420,12 +20390,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19463,7 +20435,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19490,9 +20462,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19500,12 +20474,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_none_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19543,7 +20519,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19570,9 +20546,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19580,12 +20558,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19623,7 +20603,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19650,9 +20630,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19660,12 +20642,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19703,7 +20687,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19730,9 +20714,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19740,12 +20726,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19784,7 +20772,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19811,9 +20799,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19821,12 +20811,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_relu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19865,7 +20857,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19892,9 +20884,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19902,12 +20896,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -19946,7 +20942,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -19973,9 +20969,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_row_parallel(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -19983,12 +20981,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_row_parallel(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -20027,7 +21027,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -20054,9 +21054,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -20064,12 +21066,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_fused_ag_gemm(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -20109,7 +21113,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -20136,9 +21140,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -20146,12 +21152,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_bias_gelu_fused_gemm_rs(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -20191,7 +21199,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -20218,9 +21226,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_replicated(
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -20228,12 +21238,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_replicated(
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -20271,7 +21283,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_row_parallel
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -20298,9 +21310,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_row_parallel
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -20308,12 +21322,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_row_parallel
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -20351,7 +21367,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_fused_ag_gem
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -20378,9 +21394,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_fused_ag_gem
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -20388,12 +21406,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_fused_ag_gem
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;
@@ -20432,7 +21452,7 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_fused_gemm_r
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     const int wg_id = tid >> 7;
     uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);
     if (tid == 0) {
@@ -20459,9 +21479,11 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_fused_gemm_r
         }
     } else {
         asm volatile("setmaxnreg.inc.sync.aligned.u32 168;\n");
-        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;
-        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));
-        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(mb0));
+        __shared__ uint32_t tmem_base;
+        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));
+        uint32_t idesc = 0x10400010u, scale_d = 1u;
+        asm volatile("tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\n" :: "r"(tmem_smem));
+        uint32_t tmem_acc = tmem_base;
         int stage = 0, phase = 0;
         for (int k = 0; k < K; k += kBK) {
             uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));
@@ -20469,12 +21491,14 @@ void atlas_b200_fp8_e4m3_tn_128x256x128_s4_c2_stream_k_residual_add_fused_gemm_r
             while (!ready) { asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\n" : "=r"(ready) : "r"(mb), "r"(phase)); }
             uint64_t desc_a = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes) >> 4;
             uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;
-            asm volatile("tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, %4;\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
+            asm volatile("{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.kind::f8f6f4 [%0], %1, %2, %3, p; }\n" :: "r"(tmem_acc), "l"(desc_a), "l"(desc_b), "r"(idesc), "r"(scale_d));
             asm volatile("tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\n" :: "r"(mb));
             stage = (stage + 1) % kStages;
             if (stage == 0) phase ^= 1;
         }
         asm volatile("tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\n" : "=f"(acc[0]), "=f"(acc[1]), "=f"(acc[2]), "=f"(acc[3]) : "r"(tmem_acc));
+        asm volatile("tcgen05.wait::ld.sync.aligned;\n");
+        asm volatile("tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\n" :: "r"(tmem_acc));
     }
     const int row = tile_m + (warp_id * 16) + (lane_id >> 2);
     const int col = tile_n + (lane_id & 3) * 4;

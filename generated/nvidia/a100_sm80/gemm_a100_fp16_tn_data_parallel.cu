@@ -29,7 +29,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -83,7 +83,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -137,7 +137,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -192,7 +192,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -247,7 +247,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -302,7 +302,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -357,7 +357,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -413,7 +413,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -469,7 +469,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -525,7 +525,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -581,7 +581,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -638,7 +638,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -695,7 +695,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -750,7 +750,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_residual_add_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -805,7 +805,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_residual_add_fused_ag_gemm
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -861,7 +861,7 @@ void atlas_a100_fp16_tn_64x128x32_s3_c1_data_parallel_residual_add_fused_gemm_rs
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -917,7 +917,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -971,7 +971,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1025,7 +1025,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1080,7 +1080,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1135,7 +1135,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1190,7 +1190,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1245,7 +1245,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1301,7 +1301,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1357,7 +1357,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1413,7 +1413,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1469,7 +1469,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1526,7 +1526,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1583,7 +1583,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1638,7 +1638,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_residual_add_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1693,7 +1693,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_residual_add_fused_ag_gemm
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1749,7 +1749,7 @@ void atlas_a100_fp16_tn_64x128x32_s4_c1_data_parallel_residual_add_fused_gemm_rs
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1805,7 +1805,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1859,7 +1859,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1913,7 +1913,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1968,7 +1968,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2023,7 +2023,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2078,7 +2078,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2133,7 +2133,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2189,7 +2189,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2245,7 +2245,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2301,7 +2301,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2357,7 +2357,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2414,7 +2414,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2471,7 +2471,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2526,7 +2526,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_residual_add_row_parallel
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2581,7 +2581,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_residual_add_fused_ag_gem
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2637,7 +2637,7 @@ void atlas_a100_fp16_tn_128x128x32_s3_c1_data_parallel_residual_add_fused_gemm_r
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2693,7 +2693,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2747,7 +2747,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2801,7 +2801,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2856,7 +2856,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2911,7 +2911,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2966,7 +2966,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3021,7 +3021,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3077,7 +3077,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3133,7 +3133,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3189,7 +3189,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3245,7 +3245,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3302,7 +3302,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3359,7 +3359,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3414,7 +3414,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_residual_add_row_parallel
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3469,7 +3469,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_residual_add_fused_ag_gem
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3525,7 +3525,7 @@ void atlas_a100_fp16_tn_128x128x32_s4_c1_data_parallel_residual_add_fused_gemm_r
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3581,7 +3581,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3635,7 +3635,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3689,7 +3689,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3744,7 +3744,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3799,7 +3799,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3854,7 +3854,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3909,7 +3909,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3965,7 +3965,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4021,7 +4021,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4077,7 +4077,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4133,7 +4133,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4190,7 +4190,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4247,7 +4247,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4302,7 +4302,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_residual_add_row_parallel
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4357,7 +4357,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_residual_add_fused_ag_gem
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4413,7 +4413,7 @@ void atlas_a100_fp16_tn_128x256x32_s3_c1_data_parallel_residual_add_fused_gemm_r
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4469,7 +4469,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4523,7 +4523,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4577,7 +4577,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4632,7 +4632,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4687,7 +4687,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4742,7 +4742,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4797,7 +4797,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4853,7 +4853,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4909,7 +4909,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4965,7 +4965,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5021,7 +5021,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5078,7 +5078,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5135,7 +5135,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5190,7 +5190,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_residual_add_row_parallel
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5245,7 +5245,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_residual_add_fused_ag_gem
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5301,7 +5301,7 @@ void atlas_a100_fp16_tn_128x256x32_s4_c1_data_parallel_residual_add_fused_gemm_r
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5357,7 +5357,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5411,7 +5411,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5465,7 +5465,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5520,7 +5520,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5575,7 +5575,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5630,7 +5630,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5685,7 +5685,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5741,7 +5741,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5797,7 +5797,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5853,7 +5853,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5909,7 +5909,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5966,7 +5966,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6023,7 +6023,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6078,7 +6078,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_residual_add_row_parallel
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6133,7 +6133,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_residual_add_fused_ag_gem
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6189,7 +6189,7 @@ void atlas_a100_fp16_tn_256x128x32_s3_c1_data_parallel_residual_add_fused_gemm_r
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6245,7 +6245,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_none_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6299,7 +6299,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_none_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6353,7 +6353,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_none_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6408,7 +6408,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_none_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6463,7 +6463,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_relu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6518,7 +6518,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_relu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6573,7 +6573,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_relu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6629,7 +6629,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_relu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6685,7 +6685,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_gelu_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6741,7 +6741,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_gelu_row_parallel(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6797,7 +6797,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_gelu_fused_ag_gemm(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6854,7 +6854,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_bias_gelu_fused_gemm_rs(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6911,7 +6911,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_residual_add_replicated(
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6966,7 +6966,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_residual_add_row_parallel
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7021,7 +7021,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_residual_add_fused_ag_gem
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7077,7 +7077,7 @@ void atlas_a100_fp16_tn_256x128x32_s4_c1_data_parallel_residual_add_fused_gemm_r
     constexpr uint32_t kStageBytes = static_cast<uint32_t>((kBM * kBK + kBN * kBK) * sizeof(StageT));
     const int tile_m = static_cast<int>(blockIdx.y) * kBM;
     const int tile_n = static_cast<int>(blockIdx.x) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);

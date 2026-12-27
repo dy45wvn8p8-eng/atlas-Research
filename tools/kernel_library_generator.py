@@ -177,7 +177,9 @@ def emit_nvidia_kernel(t: TargetSpec, name: str, dtype: str, layout: str, epilog
     else:
         out.append("    const int tile_m = static_cast<int>(blockIdx.y) * kBM;")
         out.append("    const int tile_n = static_cast<int>(blockIdx.x) * kBN;")
-    out.append("    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};")
+    wn_wgmma = 256 if bn >= 256 else 128
+    acc_regs = (wn_wgmma // 2) if t.has_wgmma else 4
+    out.append(f"    float acc[{acc_regs}] = {{0.0f}};")
 
     if not t.has_tma:
         # Ampere A100 cp.async + ldmatrix + mma.sync.m16n8k16 pipeline.
@@ -236,9 +238,11 @@ def emit_nvidia_kernel(t: TargetSpec, name: str, dtype: str, layout: str, epilog
         cons_regs = 168 if t.has_tcgen05 else 232
         out.append(f"        asm volatile(\"setmaxnreg.inc.sync.aligned.u32 {cons_regs};\\n\");")
         if t.has_tcgen05:
-            out.append("        uint32_t tmem_acc = 0, idesc = 0x10400010u, scale_d = 1u;")
-            out.append("        uint32_t mb0 = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[0]));")
-            out.append("        asm volatile(\"tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\\n\" :: \"r\"(mb0));")
+            out.append("        __shared__ uint32_t tmem_base;")
+            out.append("        uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));")
+            out.append("        uint32_t idesc = 0x10400010u, scale_d = 1u;")
+            out.append("        asm volatile(\"tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\\n\" :: \"r\"(tmem_smem));")
+            out.append("        uint32_t tmem_acc = tmem_base;")
         out.append("        int stage = 0, phase = 0;")
         out.append("        for (int k = 0; k < K; k += kBK) {")
         out.append("            uint32_t mb = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));")
@@ -248,13 +252,16 @@ def emit_nvidia_kernel(t: TargetSpec, name: str, dtype: str, layout: str, epilog
         out.append("            uint64_t desc_b = reinterpret_cast<uint64_t>(smem_raw + stage * kStageBytes + kBM * kBK * sizeof(StageT)) >> 4;")
         if t.has_tcgen05:
             kind = "kind::f8f6f4" if dtype.startswith("fp8") else "kind::f16"
-            out.append(f"            asm volatile(\"tcgen05.mma.cta_group::2.{kind} [%0], %1, %2, %3, %4;\\n\" :: \"r\"(tmem_acc), \"l\"(desc_a), \"l\"(desc_b), \"r\"(idesc), \"r\"(scale_d));")
+            out.append(f"            asm volatile(\"{{ .reg .pred p; setp.ne.u32 p, %4, 0; tcgen05.mma.cta_group::2.{kind} [%0], %1, %2, %3, p; }}\\n\" :: \"r\"(tmem_acc), \"l\"(desc_a), \"l\"(desc_b), \"r\"(idesc), \"r\"(scale_d));")
             out.append("            asm volatile(\"tcgen05.commit.cta_group::2.mbarrier::arrive::one.b64 [%0];\\n\" :: \"r\"(mb));")
         else:
             wk = 32 if dtype.startswith("fp8") else 16
-            wn = 256 if bn >= 256 else 128
+            wn = wn_wgmma
+            reg_list = ",".join(f"%{i}" for i in range(acc_regs))
+            out_ops = ", ".join(f'"+f"(acc[{i}])' for i in range(acc_regs))
+            imms = "1, 1, 1" if dtype.startswith("fp8") else "1, 1, 1, 0, 0"
             out.append("            asm volatile(\"wgmma.fence.sync.aligned;\\n\" ::: \"memory\");")
-            out.append(f"            asm volatile(\"wgmma.mma_async.sync.aligned.m64n{wn}k{wk}.f32.{ptx_dt}.{ptx_dt} {{%0,%1,%2,%3}}, %4, %5, 1, 1, 1, 0, 0;\\n\" : \"+f\"(acc[0]), \"+f\"(acc[1]), \"+f\"(acc[2]), \"+f\"(acc[3]) : \"l\"(desc_a), \"l\"(desc_b));")
+            out.append(f"            asm volatile(\"wgmma.mma_async.sync.aligned.m64n{wn}k{wk}.f32.{ptx_dt}.{ptx_dt} {{{reg_list}}}, %{acc_regs}, %{acc_regs + 1}, {imms};\\n\" : {out_ops} : \"l\"(desc_a), \"l\"(desc_b));")
             out.append("            asm volatile(\"wgmma.commit_group.sync.aligned;\\n\" ::: \"memory\");")
             out.append("            asm volatile(\"wgmma.wait_group.sync.aligned 0;\\n\" ::: \"memory\");")
         out.append("            stage = (stage + 1) % kStages;")
@@ -262,6 +269,8 @@ def emit_nvidia_kernel(t: TargetSpec, name: str, dtype: str, layout: str, epilog
         out.append("        }")
         if t.has_tcgen05:
             out.append("        asm volatile(\"tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\\n\" : \"=f\"(acc[0]), \"=f\"(acc[1]), \"=f\"(acc[2]), \"=f\"(acc[3]) : \"r\"(tmem_acc));")
+            out.append("        asm volatile(\"tcgen05.wait::ld.sync.aligned;\\n\");")
+            out.append("        asm volatile(\"tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\\n\" :: \"r\"(tmem_acc));")
         out.append("    }")
 
     out.append("    const int row = tile_m + (warp_id * 16) + (lane_id >> 2);")

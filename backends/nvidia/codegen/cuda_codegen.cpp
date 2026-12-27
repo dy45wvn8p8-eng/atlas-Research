@@ -217,12 +217,18 @@ std::string emit_cuda_source(const ir::Region& region, const TargetInfo& target)
             {
                 compiler::codegen::CEmitter::Scope cons_s(e, "else");
                 e.emit_line("asm volatile(\"setmaxnreg.inc.sync.aligned.u32 " + std::to_string(cons_regs) + ";\\n\");");
-                e.emit_line("float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};");
+                uint32_t acc_regs = 4u;
+                if (const auto* wg = dynamic_cast<const ir::nvidia::WGMMAOp*>(&active_mma)) {
+                    if (wg->n() >= 8u && (wg->n() % 2u == 0u)) acc_regs = wg->n() / 2u;
+                }
+                e.emit_line("float acc[" + std::to_string(acc_regs) + "] = {0.0f};");
                 if (target.supports_tcgen05) {
-                    e.emit_line("uint32_t tmem_acc_addr = 0;");
+                    e.emit_line("__shared__ uint32_t tmem_base;");
+                    e.emit_line("uint32_t tmem_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&tmem_base));");
                     e.emit_line("uint32_t mma_mbar_smem = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_empty[0]));");
                     e.emit_line("uint32_t idesc = 0x10400010u, scale_d = 1u;");
-                    e.emit_line("asm volatile(\"tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\\n\" :: \"r\"(mma_mbar_smem));");
+                    e.emit_line("asm volatile(\"tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32 [%0], 256;\\n\" :: \"r\"(tmem_smem));");
+                    e.emit_line("uint32_t tmem_acc_addr = tmem_base;");
                 }
                 e.emit_line("int stage = 0, phase = 0;");
                 {
@@ -238,6 +244,8 @@ std::string emit_cuda_source(const ir::Region& region, const TargetInfo& target)
                 }
                 if (target.supports_tcgen05) {
                     e.emit_line("asm volatile(\"tcgen05.ld.sync.aligned.32x32b.x4.b32 {%0,%1,%2,%3}, [%4];\\n\" : \"=f\"(acc[0]), \"=f\"(acc[1]), \"=f\"(acc[2]), \"=f\"(acc[3]) : \"r\"(tmem_acc_addr));");
+                    e.emit_line("asm volatile(\"tcgen05.wait::ld.sync.aligned;\\n\");");
+                    e.emit_line("asm volatile(\"tcgen05.dealloc.cta_group::2.sync.aligned.b32 %0, 256;\\n\" :: \"r\"(tmem_acc_addr));");
                 }
                 e.emit_line("const int row = tile_m + ((tid - 128) / 32) * 16;");
                 e.emit_line("const int col = tile_n + ((tid - 128) % 32) * 4;");

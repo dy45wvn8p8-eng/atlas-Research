@@ -33,7 +33,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -90,7 +90,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -147,7 +147,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -205,7 +205,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -263,7 +263,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -321,7 +321,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -379,7 +379,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -438,7 +438,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -497,7 +497,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -556,7 +556,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -615,7 +615,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -675,7 +675,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -735,7 +735,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -793,7 +793,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -851,7 +851,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_residual_add_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -910,7 +910,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s3_c1_stream_k_residual_add_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -969,7 +969,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1026,7 +1026,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1083,7 +1083,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1141,7 +1141,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1199,7 +1199,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1257,7 +1257,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1315,7 +1315,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1374,7 +1374,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1433,7 +1433,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1492,7 +1492,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1551,7 +1551,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1611,7 +1611,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1671,7 +1671,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1729,7 +1729,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1787,7 +1787,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_residual_add_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1846,7 +1846,7 @@ void atlas_a100_fp8_e4m3_nn_64x128x32_s4_c1_stream_k_residual_add_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1905,7 +1905,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -1962,7 +1962,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2019,7 +2019,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2077,7 +2077,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2135,7 +2135,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2193,7 +2193,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2251,7 +2251,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2310,7 +2310,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2369,7 +2369,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2428,7 +2428,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2487,7 +2487,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2547,7 +2547,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2607,7 +2607,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2665,7 +2665,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2723,7 +2723,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2782,7 +2782,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s3_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2841,7 +2841,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2898,7 +2898,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -2955,7 +2955,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3013,7 +3013,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3071,7 +3071,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3129,7 +3129,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3187,7 +3187,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3246,7 +3246,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3305,7 +3305,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3364,7 +3364,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3423,7 +3423,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3483,7 +3483,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3543,7 +3543,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3601,7 +3601,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3659,7 +3659,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3718,7 +3718,7 @@ void atlas_a100_fp8_e4m3_nn_128x128x32_s4_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3777,7 +3777,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3834,7 +3834,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3891,7 +3891,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -3949,7 +3949,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4007,7 +4007,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4065,7 +4065,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4123,7 +4123,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4182,7 +4182,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4241,7 +4241,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4300,7 +4300,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4359,7 +4359,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4419,7 +4419,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4479,7 +4479,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4537,7 +4537,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4595,7 +4595,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4654,7 +4654,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s3_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4713,7 +4713,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4770,7 +4770,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4827,7 +4827,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4885,7 +4885,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -4943,7 +4943,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5001,7 +5001,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5059,7 +5059,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5118,7 +5118,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5177,7 +5177,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5236,7 +5236,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5295,7 +5295,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5355,7 +5355,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5415,7 +5415,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5473,7 +5473,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5531,7 +5531,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5590,7 +5590,7 @@ void atlas_a100_fp8_e4m3_nn_128x256x32_s4_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5649,7 +5649,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5706,7 +5706,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5763,7 +5763,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5821,7 +5821,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5879,7 +5879,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5937,7 +5937,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -5995,7 +5995,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6054,7 +6054,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6113,7 +6113,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6172,7 +6172,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6231,7 +6231,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6291,7 +6291,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6351,7 +6351,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6409,7 +6409,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6467,7 +6467,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6526,7 +6526,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s3_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6585,7 +6585,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_none_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6642,7 +6642,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_none_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6699,7 +6699,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_none_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6757,7 +6757,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_none_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6815,7 +6815,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_relu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6873,7 +6873,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_relu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6931,7 +6931,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_relu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -6990,7 +6990,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_relu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7049,7 +7049,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_gelu_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7108,7 +7108,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_gelu_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7167,7 +7167,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_gelu_fused_ag_gemm(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7227,7 +7227,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_bias_gelu_fused_gemm_rs(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7287,7 +7287,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_residual_add_replicated(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7345,7 +7345,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_residual_add_row_parallel(
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7403,7 +7403,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_residual_add_fused_ag_gemm
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);
@@ -7462,7 +7462,7 @@ void atlas_a100_fp8_e4m3_nn_256x128x32_s4_c1_stream_k_residual_add_fused_gemm_rs
     const int linear_tile = static_cast<int>(blockIdx.x) % (total_tiles_m * total_tiles_n);
     const int tile_m = (linear_tile / total_tiles_n) * kBM;
     const int tile_n = (linear_tile % total_tiles_n) * kBN;
-    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float acc[4] = {0.0f};
     uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0;
     const int swz_row = tid >> 2;
     const int swz_col = (tid & 3) ^ (swz_row & kSwizzleMask);

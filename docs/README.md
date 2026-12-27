@@ -31,7 +31,7 @@ flowchart LR
 | `atlas_backends` | `backends/` | 7-target hardware specs (`sm_arch.h`, `gfx_arch.h`), `BackendRegistry`, NVIDIA (`nvgpu` + CUDA/PTX + NVRTC) and AMD (`amdgpu` + HIP/ROCDL + HIPRTC) lowering/codegen, disk `jit_cache` |
 | `atlas_runtime` | `runtime/` | `DeviceAPI` (CUDA/HIP), 256B-aligned `CachingAllocator`, `TensorBuffer`, streams/events/graph capture, `ATLAS_BIN_V1`/ELF `BinaryLoader`, NCCL/RCCL & Flux scale-out collectives, P2P IPC |
 | `atlas_autotuning` | `autotuning/` | 7-target `SearchSpace`, `AnalyticalRooflineModel`, `LearnedCostModel`, pruned Grid Search, Evolutionary Search, `TuningDatabase`, FP64 CPU `reference_runner` & `numerical_checker` |
-| `atlas_kernel_library` | `generated/` | `constexpr` C++ registry indexing **16,896** statically generated GEMM kernels (**1,162,585 LOC**) across all 7 targets (`tools/kernel_library_generator.py`; *real-hardware execution not yet verified*) |
+| `atlas_kernel_library` | `generated/` | `constexpr` C++ registry indexing **16,896** statically generated GEMM kernels (**1,177,300 LOC**) across all 7 targets (`tools/kernel_library_generator.py`; *real-hardware execution not yet verified*) |
 | `atlas_bridge` | `frontend/parser/` | Shared library (`libatlas_bridge.so`) exposing `atlas_compile_gemm_json` C ABI consumed by Python `frontend/dsl/kernel.py` via `ctypes` |
 
 ---
@@ -70,6 +70,7 @@ flowchart LR
 - [002_bufferization_design.md](./design_decisions/002_bufferization_design.md) — Value-semantic Tensor → MemRef lowering, in-place reuse, and shared-memory interval aliasing.
 - [003_glassbox_pareto_selection.md](./design_decisions/003_glassbox_pareto_selection.md) — Glass-Box audit log and Pareto policy selection design decision.
 - [004_dependency_and_pipeline_wiring_fixes.md](./design_decisions/004_dependency_and_pipeline_wiring_fixes.md) — Independent dependency audit findings and fixes (breaking `compiler <-> backends` cycle, autotuner/IR-to-codegen schedule propagation, `Schedule` API forwarding, `BackendRegistry` & `KernelLibrary` dispatch).
+- [005_nvidia_ptx_isa_compliance.md](./design_decisions/005_nvidia_ptx_isa_compliance.md) — Local `nvcc 13.2 -cubin` PTX ISA audit and fixes for Hopper `wgmma.mma_async` (`sm_90a`) and Blackwell `tcgen05` (`sm_100a`).
 
 ### Experiments & Analytical Projections (`docs/experiments/`)
 - [gemm_roofline_analysis.md](./experiments/gemm_roofline_analysis.md) — Analytical roofline ridge points, **Analytical Model — Not Hardware Measurements** 7-target FP16/BF16/FP8 1-GPU vs 8-GPU scale-out projections, and NCU/rocprof profiling scripts for future hardware validation.
