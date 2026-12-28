@@ -59,6 +59,12 @@ python3 -c "import tests.integration.test_e2e_gemm as g; g.test_gemm_all_seven_t
 ```
 *(Or with `pytest`: `pytest tests/integration/`)*
 
+### One-Command GPU Cloud Build & Verification Report
+```bash
+./scripts/cloud_verify.sh
+```
+Builds the C++17 stack, runs `ctest` and Python E2E suites (`HOST_VERIFIED`), compiles emitted kernels and representative `generated/` shards via `nvcc`/`hipcc` (`OFFLINE_COMPILE`), runs live GPU baseline benchmarks and arch-matched smoke launches when a physical GPU is attached (`MEASURED_HW`), compares results against analytical roofline projections (`ESTIMATED_MODEL`), and saves a self-contained Markdown report to `build/reports/` (ready to copy into `docs/experiments/`). Run `./scripts/cloud_verify.sh --help` for options (`--targets`, `--shapes`, `--profile`, `--no-shard-compile`).
+
 ---
 
 ## Documentation
