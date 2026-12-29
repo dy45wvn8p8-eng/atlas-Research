@@ -17,7 +17,8 @@ MemoryFootprintReport estimate_memory_footprint(const ir::tensor::GemmSpec& spec
     const size_t tile_a_bytes = static_cast<size_t>(sched.block_m) * sched.block_k * staged_bytes;
     const size_t tile_b_bytes = static_cast<size_t>(sched.block_n) * sched.block_k * staged_bytes;
     const size_t stage_bytes = ((tile_a_bytes + tile_b_bytes + 127u) / 128u) * 128u;
-    const size_t mbarrier_bytes = sched.use_tma ? static_cast<size_t>(sched.pipeline_stages) * 64u : 0u;
+    const size_t mbarrier_bytes =
+        sched.use_tma ? (((static_cast<size_t>(sched.pipeline_stages) * 64u + 127u) / 128u) * 128u) : 0u;
 
     report.shared_mem_bytes = stage_bytes * std::max(1u, sched.pipeline_stages) + mbarrier_bytes;
 

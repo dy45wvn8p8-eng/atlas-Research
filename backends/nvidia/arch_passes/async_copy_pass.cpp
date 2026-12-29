@@ -14,9 +14,12 @@ void transform_async_copies(ir::Region& region, bool enable_tma, bool enable_mul
     for (size_t i = 0; i < ops.size(); ++i) {
         if (auto* tma = dynamic_cast<ir::nvidia::TMALoadOp*>(ops[i].get())) {
             tma->set_attr("mbarrier_tracked", true);
+            const bool cta_only = (tma->get_attr_or<std::string>("tma_scope", "") == "cta");
             tma->set_attr("ptx_op", std::string(ir::nvidia::ptx_mnemonic(
-                enable_multicast ? ir::nvidia::PTXIntrinsic::kCpAsyncBulkTensor2DMulticast
-                                 : ir::nvidia::PTXIntrinsic::kCpAsyncBulkTensor2D)));
+                enable_multicast
+                    ? ir::nvidia::PTXIntrinsic::kCpAsyncBulkTensor2DMulticast
+                    : (cta_only ? ir::nvidia::PTXIntrinsic::kCpAsyncBulkTensor2DCta
+                                : ir::nvidia::PTXIntrinsic::kCpAsyncBulkTensor2D))));
             if (enable_tma && i == 0) {
                 auto init_bar = std::make_unique<ir::nvidia::PTXIntrinsicOp>(
                     ir::nvidia::PTXIntrinsic::kMbarrierInit, "count=1");

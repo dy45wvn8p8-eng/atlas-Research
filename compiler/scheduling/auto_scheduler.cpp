@@ -103,6 +103,31 @@ ScheduleTree generate_initial_gemm_schedule(const ir::tensor::GemmSpec& spec,
             s.persistent_ctas = target.compute_units;
             break;
         }
+        case backends::TargetArch::kNvidiaRTX5070Ti: {
+            // GeForce Blackwell RTX 5070 Ti (sm_120): 1-CTA TMA (SWIZZLE_64B) + ldmatrix +
+            // warp-level mma.sync (m16n8k16 FP16/BF16, native m16n8k32 FP8) inside 99 KB opt-in SMEM.
+            s.block_m = 128;
+            s.block_n = 128;
+            s.block_k = is_fp8 ? 64 : 32;
+            s.warp_m = 32;
+            s.warp_n = 64;
+            s.mma_m = 16;
+            s.mma_n = 8;
+            s.mma_k = is_fp8 ? 32 : 16;
+            s.num_warps = 8;
+            s.threads_per_block = 256;
+            s.pipeline_stages = 3;
+            s.swizzle_bits = 3;
+            s.cluster_m = 1;
+            s.cluster_n = 1;
+            s.use_tma = true;
+            s.use_ldmatrix = true;
+            s.use_cp_async = false;
+            s.warp_specialized = false;
+            s.use_tcgen05 = false;
+            s.use_tmem = false;
+            break;
+        }
         case backends::TargetArch::kAmdCDNA1: {
             // CDNA1 MI100: VGPR-staged 64 KB LDS, split AGPR/VGPR, k=4 BF16 or 32x32x8 FP16 MFMA.
             s.block_m = 128;

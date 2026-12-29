@@ -93,7 +93,7 @@ public:
         for (const auto& n : nodes_) {
             switch (n.kind) {
                 case EVTNodeKind::kBiasBroadcast:
-                    lines.push_back("val += static_cast<float>(bias[col]);");
+                    lines.push_back("if (bias) val += static_cast<float>(bias[col]);");
                     break;
                 case EVTNodeKind::kReLU:
                     lines.push_back("val = fmaxf(val, 0.0f);");

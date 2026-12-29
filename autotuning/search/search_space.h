@@ -60,29 +60,38 @@ public:
         const bool is_fp8 = ir::Type{spec.input_dtype, 1}.is_fp8();
         if (target.vendor == backends::Vendor::kNVIDIA) {
             const bool is_a100 = (target.arch == backends::TargetArch::kNvidiaA100);
-            std::vector<uint32_t> bm_opts = {64, 128};
-            std::vector<uint32_t> bn_opts = {128, 256};
-            std::vector<uint32_t> bk_opts = (is_fp8 && target.supports_native_fp8)
-                                                ? std::vector<uint32_t>{64, 128}
-                                                : (is_a100 ? std::vector<uint32_t>{32, 64}
-                                                           : std::vector<uint32_t>{32, 64});
+            const bool is_sm120 = (target.arch == backends::TargetArch::kNvidiaRTX5070Ti);
+            std::vector<uint32_t> bm_opts = is_sm120
+                                                ? ((spec.m >= 128) ? std::vector<uint32_t>{128}
+                                                                   : std::vector<uint32_t>{64, 128})
+                                                : std::vector<uint32_t>{64, 128};
+            std::vector<uint32_t> bn_opts = is_sm120 ? std::vector<uint32_t>{128}
+                                                     : std::vector<uint32_t>{128, 256};
+            std::vector<uint32_t> bk_opts = is_sm120
+                                                ? (is_fp8 ? std::vector<uint32_t>{64}
+                                                          : std::vector<uint32_t>{32})
+                                                : ((is_fp8 && target.supports_native_fp8)
+                                                       ? std::vector<uint32_t>{64, 128}
+                                                       : std::vector<uint32_t>{32, 64});
             std::vector<uint32_t> stage_opts = (target.arch == backends::TargetArch::kNvidiaH200 ||
                                                 target.arch == backends::TargetArch::kNvidiaB200)
                                                    ? std::vector<uint32_t>{3, 4, 5}
-                                                   : (is_a100 ? std::vector<uint32_t>{2, 3, 4}
-                                                              : std::vector<uint32_t>{2, 3, 4});
+                                                   : (is_sm120 ? std::vector<uint32_t>{2, 3}
+                                                               : std::vector<uint32_t>{2, 3, 4});
+            std::vector<uint32_t> sk_opts = is_sm120 ? std::vector<uint32_t>{1u}
+                                                     : std::vector<uint32_t>{1u, 2u};
             for (uint32_t bm : bm_opts) {
                 for (uint32_t bn : bn_opts) {
                     for (uint32_t bk : bk_opts) {
                         for (uint32_t st : stage_opts) {
-                            for (uint32_t sk : {1u, 2u}) {
+                            for (uint32_t sk : sk_opts) {
                                 TuningConfig c;
                                 c.block_tile_m = bm;
                                 c.block_tile_n = bn;
                                 c.block_tile_k = bk;
-                                c.num_warps = is_a100 ? 8u : (target.supports_tcgen05 ? 8u : 12u);
+                                c.num_warps = (is_a100 || is_sm120 || target.supports_tcgen05) ? 8u : 12u;
                                 c.pipeline_stages = st;
-                                c.swizzle_bits = 3;
+                                c.swizzle_bits = 3u;
                                 c.cluster_m = target.default_cluster_m;
                                 c.cluster_n = target.default_cluster_n;
                                 c.split_k = sk;

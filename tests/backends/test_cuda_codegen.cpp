@@ -17,19 +17,23 @@ int main() {
     using namespace atlas::compiler;
     using namespace atlas::autotuning;
 
-    // Verify distinct hardware calibration across A100, H100, H200, and B200.
+    // Verify distinct hardware calibration across A100, H100, H200, B200, and workstation RTX 5070 Ti (sm_120).
     auto a100 = nvidia::get_sm_target_info(nvidia::SMArch::kA100);
     auto h100 = nvidia::get_sm_target_info(nvidia::SMArch::kH100);
     auto h200 = nvidia::get_sm_target_info(nvidia::SMArch::kH200);
     auto b200 = nvidia::get_sm_target_info(nvidia::SMArch::kB200);
+    auto rtx5070ti = nvidia::get_sm_target_info(nvidia::SMArch::kRTX5070Ti);
     assert(a100.arch_name == "sm_80" && !a100.supports_tma && a100.supports_cp_async && a100.peak_fp16_tflops == 312.0);
     assert(h100.arch_name == "sm_90a" && h100.hbm_bandwidth_gbps == 3350.0);
     assert(h200.arch_name == "sm_90a" && h200.hbm_bandwidth_gbps == 4800.0);
     assert(b200.arch_name == "sm_100a" && b200.tensor_memory_bytes_per_sm == 256u * 1024u);
+    assert(rtx5070ti.arch_name == "sm_120" && rtx5070ti.supports_tma && !rtx5070ti.supports_wgmma &&
+           !rtx5070ti.supports_tcgen05 && !rtx5070ti.supports_cluster && rtx5070ti.supports_native_fp8 &&
+           rtx5070ti.max_shared_mem_per_block == 101376u);
 
     auto backend = BackendRegistry::instance().create(Vendor::kNVIDIA);
 
-    for (const auto& target : {a100, h100, h200, b200}) {
+    for (const auto& target : {a100, h100, h200, b200, rtx5070ti}) {
         IRContext ctx;
         Region region;
         IRBuilder builder(ctx);
@@ -44,7 +48,8 @@ int main() {
         auto space = SearchSpace::generate_for_gemm(spec, target);
         AnalyticalRooflineModel model(target, spec);
         auto grid = run_grid_search(spec, target, space, model);
-        assert(grid.evaluated_count > 0 && grid.predicted_tflops > 200.0);
+        const double min_expected_tf = (target.arch == TargetArch::kNvidiaRTX5070Ti) ? 60.0 : 200.0;
+        assert(grid.evaluated_count > 0 && grid.predicted_tflops > min_expected_tf);
 
         Value* a = ctx.create_tensor_value(spec.input_dtype, {spec.m, spec.k}, "A");
         Value* b = ctx.create_tensor_value(spec.input_dtype, {spec.k, spec.n}, "B");
@@ -71,6 +76,13 @@ int main() {
             assert(cuda_src.find("cp.async.cg.shared.global") != std::string::npos);
             assert(cuda_src.find("ldmatrix.sync.aligned") != std::string::npos);
             assert(cuda_src.find("mma.sync.aligned.m16n8k16") != std::string::npos);
+        } else if (target.arch == TargetArch::kNvidiaRTX5070Ti) {
+            assert(cuda_src.find("cp.async.bulk.tensor.2d.shared::cta") != std::string::npos);
+            assert(cuda_src.find("ldmatrix.sync.aligned.m8n8.x4") != std::string::npos);
+            assert(cuda_src.find("mma.sync.aligned.m16n8k16") != std::string::npos);
+            assert(cuda_src.find("cuTensorMapEncodeTiled") != std::string::npos);
+            assert(cuda_src.find("wgmma.mma_async") == std::string::npos);
+            assert(cuda_src.find("tcgen05.mma") == std::string::npos);
         } else if (target.supports_tcgen05) {
             assert(cuda_src.find("tcgen05.mma") != std::string::npos);
             assert(cuda_src.find("tcgen05.alloc") != std::string::npos);

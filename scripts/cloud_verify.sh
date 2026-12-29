@@ -32,7 +32,7 @@ Options:
   --build-dir DIR       CMake build directory (default: build)
   --report-dir DIR      Markdown report output directory (default: build/reports)
   --targets LIST        Target list for offline compile: auto, all, or comma list
-                        (e.g. a100,h100,h200,b200,cdna1,cdna2,cdna3) [default: auto]
+                        (e.g. a100,h100,h200,b200,rtx5070ti,cdna1,cdna2,cdna3) [default: auto]
   --shapes LIST         Comma-separated MxNxK GEMM shapes for hardware/model comparison
                         [default: 1024x1024x1024,4096x4096x4096]
   --dtypes LIST         Comma-separated dtypes for offline compile

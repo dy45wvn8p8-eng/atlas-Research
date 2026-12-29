@@ -11,7 +11,8 @@ namespace atlas::backends {
 // ============================================================================
 // Upstream References & Attribution:
 //   1. NVIDIA CUTLASS 3.x (CuTe), BSD-3-Clause License:
-//      - include/cute/atom/mma_traits_sm80.hpp (ThrID = Layout<_32>)
+//      - include/cute/atom/mma_traits_sm80.hpp (ThrID = Layout<_32>, warp mma.sync)
+//      - include/cute/atom/mma_traits_sm89.hpp / mma_traits_sm120.hpp (warp m16n8k32 FP8)
 //      - include/cute/atom/mma_traits_sm90_gmma.hpp (ThrID = Layout<_128>, _SS SMEM A/B)
 //      - include/cute/atom/mma_traits_sm100.hpp (ThrID = Layout<_1> single-thread
 //        async tcgen05.mma issue with TMEM accumulators and 1-CTA / 2-CTA groups)
@@ -128,6 +129,21 @@ inline MmaAtomDescriptor select_mma_atom(const TargetInfo& target, ir::ScalarTyp
                     128, 256, 16, 1, 128, 2, MmaIssueScope::kSingleThreadAsync, dtype,
                     ir::ScalarType::kFP32, false, true, true, false, Swz::kSwizzle128B,
                     tmem_layout};
+        }
+        case TargetArch::kNvidiaRTX5070Ti: {
+            // GeForce Blackwell (SM120): lacks wgmma and tcgen05/TMEM, but supports 1-CTA TMA
+            // and warp-synchronous mma.sync with native FP8 m16n8k32 and FP16/BF16 m16n8k16.
+            if (is_fp8) {
+                return {std::string("SM120_16x8x32_F32") + detail::fp8_pair_tag(dtype) + "F32",
+                        16, 8, 32, 32, 32, 1, MmaIssueScope::kWarp, dtype, ir::ScalarType::kFP32,
+                        false, false, false, false, Swz::kSwizzle64B,
+                        detail::make_reg_acc_tv(32, 16, 8)};
+            }
+            const std::string name = is_bf16 ? "SM120_16x8x16_F32BF16BF16F32"
+                                             : "SM120_16x8x16_F32F16F16F32";
+            return {name, 16, 8, 16, 32, 32, 1, MmaIssueScope::kWarp, dtype, ir::ScalarType::kFP32,
+                    false, false, false, false, Swz::kSwizzle64B,
+                    detail::make_reg_acc_tv(32, 16, 8)};
         }
         case TargetArch::kAmdCDNA1: {
             if (is_bf16) {

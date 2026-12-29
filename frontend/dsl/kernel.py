@@ -12,7 +12,9 @@ from frontend.dsl.tensor import Tensor
 from frontend.parser.ast_visitor import KernelASTVisitor
 from frontend.parser.type_inference import TypeInferenceEngine
 
-SUPPORTED_TARGETS: Tuple[str, ...] = ("a100", "h100", "h200", "b200", "cdna1", "cdna2", "cdna3")
+SUPPORTED_TARGETS: Tuple[str, ...] = (
+    "a100", "h100", "h200", "b200", "rtx5070ti", "cdna1", "cdna2", "cdna3",
+)
 
 
 @dataclass

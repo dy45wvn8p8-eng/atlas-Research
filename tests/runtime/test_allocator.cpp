@@ -15,6 +15,11 @@ int main() {
     assert(cuda_dev->properties(1).arch_name == "sm_100a");
     assert(cuda_dev->total_memory(1) == 192ull * 1024ull * 1024ull * 1024ull);
 
+    auto sm120_dev = create_cuda_device(1, "sm_120");
+    assert(sm120_dev->properties(0).arch_name == "sm_120");
+    assert(sm120_dev->properties(0).compute_units == 70);
+    assert(sm120_dev->total_memory(0) == 16ull * 1024ull * 1024ull * 1024ull);
+
     auto hip_dev = create_hip_device(2, "gfx942");
     assert(hip_dev->device_count() == 2);
     hip_dev->set_device(1);

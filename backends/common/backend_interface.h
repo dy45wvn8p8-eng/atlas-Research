@@ -25,7 +25,7 @@ public:
     virtual std::vector<uint8_t> compile_to_binary(const std::string& src, const TargetInfo& target) = 0;
 };
 
-// Resolves canonical target names (a100, h100, h200, b200, cdna1, cdna2, cdna3) to TargetInfo.
+// Resolves canonical target names (a100, h100, h200, b200, rtx5070ti, cdna1, cdna2, cdna3) to TargetInfo.
 inline TargetInfo resolve_target_info(const std::string& name) {
     std::string key = name;
     std::transform(key.begin(), key.end(), key.begin(),
@@ -38,6 +38,9 @@ inline TargetInfo resolve_target_info(const std::string& name) {
         return nvidia::get_sm_target_info(nvidia::SMArch::kH200);
     if (key == "b200" || key == "b200_sxm" || key == "sm_100a" || key == "sm100" || key == "sm100a")
         return nvidia::get_sm_target_info(nvidia::SMArch::kB200);
+    if (key == "rtx5070ti" || key == "rtx_5070_ti" || key == "sm_120" || key == "sm120" ||
+        key == "sm_120a" || key == "sm120a" || key == "gb203")
+        return nvidia::get_sm_target_info(nvidia::SMArch::kRTX5070Ti);
     if (key == "cdna1" || key == "mi100" || key == "gfx908")
         return amd::get_gfx_target_info(amd::GFXArch::kCDNA1);
     if (key == "cdna2" || key == "mi250x" || key == "gfx90a")
@@ -47,13 +50,14 @@ inline TargetInfo resolve_target_info(const std::string& name) {
     throw std::invalid_argument("Unknown ATLAS target architecture: " + name);
 }
 
-// Returns all 7 first-class target configurations supported out of the box.
+// Returns all 8 first-class targets (7 datacenter GPUs + 1 local workstation sm_120 target).
 inline std::vector<TargetInfo> all_supported_targets() {
     return {
         nvidia::get_sm_target_info(nvidia::SMArch::kA100),
         nvidia::get_sm_target_info(nvidia::SMArch::kH100),
         nvidia::get_sm_target_info(nvidia::SMArch::kH200),
         nvidia::get_sm_target_info(nvidia::SMArch::kB200),
+        nvidia::get_sm_target_info(nvidia::SMArch::kRTX5070Ti),
         amd::get_gfx_target_info(amd::GFXArch::kCDNA1),
         amd::get_gfx_target_info(amd::GFXArch::kCDNA2),
         amd::get_gfx_target_info(amd::GFXArch::kCDNA3),
