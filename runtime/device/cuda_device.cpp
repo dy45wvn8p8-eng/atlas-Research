@@ -25,11 +25,6 @@ public:
                 p.name = "NVIDIA B200 SXM";
                 p.compute_units = 148;
                 p.total_memory_bytes = 192ull * 1024ull * 1024ull * 1024ull;
-            } else if (arch == "sm_120" || arch == "sm_120a") {
-                p.name = "NVIDIA GeForce RTX 5070 Ti";
-                p.arch_name = "sm_120";
-                p.compute_units = 70;
-                p.total_memory_bytes = 16ull * 1024ull * 1024ull * 1024ull;
             } else if (arch == "h200") {
                 p.name = "NVIDIA H200 SXM";
                 p.arch_name = "sm_90a";

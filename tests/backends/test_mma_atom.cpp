@@ -29,7 +29,6 @@ int main() {
     auto h100 = nvidia::get_sm_target_info(nvidia::SMArch::kH100);
     auto h200 = nvidia::get_sm_target_info(nvidia::SMArch::kH200);
     auto b200 = nvidia::get_sm_target_info(nvidia::SMArch::kB200);
-    auto rtx5070ti = nvidia::get_sm_target_info(nvidia::SMArch::kRTX5070Ti);
     auto cdna1 = amd::get_gfx_target_info(amd::GFXArch::kCDNA1);
     auto cdna2 = amd::get_gfx_target_info(amd::GFXArch::kCDNA2);
     auto cdna3 = amd::get_gfx_target_info(amd::GFXArch::kCDNA3);
@@ -60,18 +59,6 @@ int main() {
     assert(b200_fp16.cta_group == 2 && b200_fp16.scope == MmaIssueScope::kSingleThreadAsync);
     assert(b200_fp16.uses_tmem_acc && b200_fp16.uses_smem_a);
     assert(b200_e5m2.k == 32 && b200_e5m2.name.find("E5M2E5M2") != std::string::npos);
-
-    // GeForce Blackwell RTX 5070 Ti (SM120): 32-lane warp mma.sync (no wgmma/tcgen05),
-    // native FP8 m16n8k32 without upcast, 64B TMA swizzle atom.
-    auto sm120_fp16 = select_mma_atom(rtx5070ti, ScalarType::kFP16);
-    auto sm120_e4m3 = select_mma_atom(rtx5070ti, ScalarType::kFP8E4M3);
-    auto sm120_e5m2 = select_mma_atom(rtx5070ti, ScalarType::kFP8E5M2);
-    assert(sm120_fp16.m == 16 && sm120_fp16.n == 8 && sm120_fp16.k == 16);
-    assert(sm120_fp16.issue_threads == 32 && sm120_fp16.scope == MmaIssueScope::kWarp);
-    assert(!sm120_fp16.uses_tmem_acc && !sm120_fp16.uses_smem_a && !sm120_fp16.requires_fp8_upcast);
-    assert(sm120_e4m3.k == 32 && !sm120_e4m3.requires_fp8_upcast && sm120_e4m3.name.find("E4M3E4M3") != std::string::npos);
-    assert(sm120_e5m2.k == 32 && !sm120_e5m2.requires_fp8_upcast && sm120_e5m2.name.find("E5M2E5M2") != std::string::npos);
-    assert(sm120_e4m3.preferred_smem_swizzle == affine::NvmmaSwizzleMode::kSwizzle64B);
 
     // AMD CDNA1/2/3: 64-lane wavefront MFMA.
     auto c1_bf16 = select_mma_atom(cdna1, ScalarType::kBF16);

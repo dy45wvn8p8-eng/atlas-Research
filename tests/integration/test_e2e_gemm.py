@@ -21,12 +21,12 @@ def gemm_bias_gelu(A, B, bias):
 
 
 def test_gemm_all_seven_targets():
-    # Compiles the same DSL GEMM kernel across 7 datacenter GPUs + workstation RTX 5070 Ti (sm_120).
+    # Compiles the same DSL GEMM kernel across A100, H100, H200, B200, CDNA1, CDNA2, and CDNA3.
     a = atlas.Tensor((4096, 4096), dtype=atlas.DType.FP16)
     b = atlas.Tensor((4096, 4096), dtype=atlas.DType.FP16)
     bias = atlas.Tensor((4096,), dtype=atlas.DType.FP16)
 
-    assert len(atlas.SUPPORTED_TARGETS) == 8
+    assert len(atlas.SUPPORTED_TARGETS) == 7
     artifacts = {}
     for target in atlas.SUPPORTED_TARGETS:
         art = gemm_bias_gelu(a, b, bias, target=target)
@@ -36,8 +36,7 @@ def test_gemm_all_seven_targets():
         assert art.bank_conflicts == 1
         assert art.epilogue == "bias_gelu"
         assert art.library_total_kernels > 15000
-        if target != "rtx5070ti":
-            assert art.matched_library_kernel.startswith(f"atlas_{target}_")
+        assert art.matched_library_kernel.startswith(f"atlas_{target}_")
 
         # Verify autotuned tile & pipeline stages match both lowered IR and emitted CUDA/HIP source.
         bm_src = int(re.search(r"kBlockM\s*=\s*(\d+)", art.source).group(1))
@@ -77,14 +76,6 @@ def test_gemm_all_seven_targets():
     assert "wgmma.mma_async" in artifacts["h200"].source
     assert "tcgen05.mma" in artifacts["b200"].source
     assert artifacts["b200"].tmem_bytes > 0
-    assert "cp.async.bulk.tensor.2d.shared::cta" in artifacts["rtx5070ti"].source
-    assert "ldmatrix.sync.aligned" in artifacts["rtx5070ti"].source
-    assert "mma.sync.aligned.m16n8k16" in artifacts["rtx5070ti"].source
-    assert "wgmma.mma_async" not in artifacts["rtx5070ti"].source
-    assert "tcgen05.mma" not in artifacts["rtx5070ti"].source
-    assert artifacts["rtx5070ti"].tmem_bytes == 0
-    art_sm120_fp8 = atlas.compile_gemm(4096, 4096, 4096, dtype="fp8_e4m3", target="rtx5070ti", epilogue="bias_gelu")
-    assert "mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32" in art_sm120_fp8.source
     assert "v_accvgpr_read_b32" in artifacts["cdna1"].source
     assert "__builtin_amdgcn_mfma" in artifacts["cdna2"].source
     assert "xcd_id" in artifacts["cdna3"].source
@@ -105,9 +96,9 @@ def test_attention_is_explicitly_excluded():
 
 def test_learned_cost_model_and_benchmark_matrix():
     rows = run_target_matrix(4096, 4096, 4096, "fp16")
-    assert len(rows) == 13
+    assert len(rows) == 12
     summary = plot_roofline(rows)
-    for arch in ("sm_80", "sm_90a", "sm_100a", "sm_120", "gfx908", "gfx90a", "gfx942"):
+    for arch in ("sm_80", "sm_90a", "sm_100a", "gfx908", "gfx90a", "gfx942"):
         assert arch in summary
 
     model = LearnedCostModel()

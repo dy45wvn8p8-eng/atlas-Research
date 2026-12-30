@@ -54,227 +54,6 @@ void emit_cuda_evt_epilogue(compiler::codegen::CEmitter& e, const ir::tensor::Ge
     for (const auto& line : evt.emit_device_lines()) e.emit_line(line);
 }
 
-// Emits GeForce Blackwell (sm_120) 1-CTA TMA (SWIZZLE_64B / CuTe Swizzle<2,4,3>) +
-// mbarrier software-pipelined ring buffer + ldmatrix + warp-level mma.sync GEMM body.
-// Executes natively on sm_120 silicon without wgmma, tcgen05/TMEM, or CTA clusters.
-void emit_blackwell_sm120_tma_body(compiler::codegen::CEmitter& e, const ir::tensor::GemmSpec& spec,
-                                   const compiler::scheduling::GemmSchedule& sched) {
-    const bool is_fp8 = ir::Type{spec.input_dtype, 1}.is_fp8();
-    const char* mma_dt = (spec.input_dtype == ir::ScalarType::kBF16)
-                             ? "bf16"
-                             : (spec.input_dtype == ir::ScalarType::kFP8E4M3
-                                    ? "e4m3"
-                                    : (spec.input_dtype == ir::ScalarType::kFP8E5M2 ? "e5m2" : "f16"));
-    const int mma_k = is_fp8 ? 32 : 16;
-    const uint32_t num_warps = std::max(1u, sched.num_warps);
-    const uint32_t warps_m = (num_warps == 8u && sched.block_m >= 64u)
-                                 ? 4u
-                                 : ((num_warps >= 4u && sched.block_m >= 32u) ? 2u : 1u);
-    const uint32_t warps_n = std::max(1u, num_warps / warps_m);
-
-    e.emit_line("extern __shared__ __align__(128) uint8_t smem_raw[];");
-    e.emit_line("(void)kSwizzleBits;");
-    e.emit_line("constexpr int kElemBytes = static_cast<int>(sizeof(InT));");
-    e.emit_line("constexpr int kAtomCols = 64 / kElemBytes;");
-    e.emit_line("static_assert(kBlockK >= kAtomCols && (kBlockK % kAtomCols) == 0, \"sm_120 64B TMA requires kBlockK divisible by 64/sizeof(InT)\");");
-    e.emit_line("static_assert(kBlockN >= kAtomCols && (kBlockN % kAtomCols) == 0, \"sm_120 64B TMA requires kBlockN divisible by 64/sizeof(InT)\");");
-    e.emit_line("constexpr int kAChunks = kBlockK / kAtomCols;");
-    e.emit_line("constexpr int kBChunks = kBlockN / kAtomCols;");
-    e.emit_line("constexpr uint32_t kTileABytes = static_cast<uint32_t>(kBlockM * kBlockK * kElemBytes);");
-    e.emit_line("constexpr uint32_t kTileBBytes = static_cast<uint32_t>(kBlockK * kBlockN * kElemBytes);");
-    e.emit_line("constexpr uint32_t kStageBytes = kTileABytes + kTileBBytes;");
-    e.emit_line("constexpr int kWarpsM = " + std::to_string(warps_m) + ";");
-    e.emit_line("constexpr int kWarpsN = " + std::to_string(warps_n) + ";");
-    e.emit_line("static_assert(kBlockM % (kWarpsM * 16) == 0 && kBlockN % (kWarpsN * 8) == 0, \"sm_120 warp grid must evenly tile kBlockM x kBlockN\");");
-    e.emit_line("constexpr int kWarpM = kBlockM / kWarpsM;");
-    e.emit_line("constexpr int kWarpN = kBlockN / kWarpsN;");
-    e.emit_line("constexpr int kMmaM = 16;");
-    e.emit_line("constexpr int kMmaN = 8;");
-    e.emit_line("constexpr int kMmaK = " + std::to_string(mma_k) + ";");
-    e.emit_line("constexpr int kTilesM = kWarpM / kMmaM;");
-    e.emit_line("constexpr int kTilesN = kWarpN / kMmaN;");
-    e.emit_line("");
-    e.emit_line("const int tid = static_cast<int>(threadIdx.x);");
-    e.emit_line("const int warp_id = tid >> 5;");
-    e.emit_line("const int lane_id = tid & 31;");
-    e.emit_line("const int warp_m = (warp_id / kWarpsN) * kWarpM;");
-    e.emit_line("const int warp_n = (warp_id % kWarpsN) * kWarpN;");
-    e.emit_line("const int tile_m = static_cast<int>(blockIdx.y) * kBlockM;");
-    e.emit_line("const int tile_n = static_cast<int>(blockIdx.x) * kBlockN;");
-    e.emit_line("uint64_t* mbar_full = reinterpret_cast<uint64_t*>(smem_raw + kStages * kStageBytes);");
-    e.emit_line("");
-
-    {
-        compiler::codegen::CEmitter::Scope init_s(e, "if (tid == 0)");
-        e.emit_line("#pragma unroll");
-        {
-            compiler::codegen::CEmitter::Scope loop_s(e, "for (int s = 0; s < kStages; ++s)");
-            e.emit_line("uint32_t mbar_addr = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[s]));");
-            e.emit_line("asm volatile(\"mbarrier.init.shared::cta.b64 [%0], 1;\\n\" :: \"r\"(mbar_addr) : \"memory\");");
-        }
-        e.emit_line("asm volatile(\"fence.proxy.async.shared::cta;\\n\" ::: \"memory\");");
-    }
-    e.emit_line("__syncthreads();");
-    e.emit_line("");
-
-    e.emit_line("// 1-CTA TMA bulk 2D tile loader into 64B-swizzled SMEM (CuTe Swizzle<2,4,3>).");
-    e.emit_line("auto issue_tma_stage = [&](int s, int k_base) {");
-    e.indent();
-    e.emit_line("uint8_t* st_a = smem_raw + s * kStageBytes;");
-    e.emit_line("uint8_t* st_b = st_a + kTileABytes;");
-    e.emit_line("uint32_t mbar_addr = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[s]));");
-    e.emit_line("asm volatile(\"mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;\\n\" :: \"r\"(mbar_addr), \"r\"(kStageBytes) : \"memory\");");
-    e.emit_line("#pragma unroll");
-    {
-        compiler::codegen::CEmitter::Scope ac_s(e, "for (int ac = 0; ac < kAChunks; ++ac)");
-        e.emit_line("uint32_t dst = static_cast<uint32_t>(__cvta_generic_to_shared(st_a + ac * kBlockM * 64));");
-        e.emit_line("int cx = k_base + ac * kAtomCols;");
-        e.emit_line("asm volatile(\"cp.async.bulk.tensor.2d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3}], [%4];\\n\" :: \"r\"(dst), \"l\"(&tma_a), \"r\"(cx), \"r\"(tile_m), \"r\"(mbar_addr) : \"memory\");");
-    }
-    e.emit_line("#pragma unroll");
-    {
-        compiler::codegen::CEmitter::Scope bc_s(e, "for (int bc = 0; bc < kBChunks; ++bc)");
-        e.emit_line("uint32_t dst = static_cast<uint32_t>(__cvta_generic_to_shared(st_b + bc * kBlockK * 64));");
-        e.emit_line("int cx = tile_n + bc * kAtomCols;");
-        e.emit_line("asm volatile(\"cp.async.bulk.tensor.2d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3}], [%4];\\n\" :: \"r\"(dst), \"l\"(&tma_b), \"r\"(cx), \"r\"(k_base), \"r\"(mbar_addr) : \"memory\");");
-    }
-    e.dedent();
-    e.emit_line("};");
-    e.emit_line("");
-
-    e.emit_line("const int num_k_tiles = (K + kBlockK - 1) / kBlockK;");
-    e.emit_line("const int prologue = (num_k_tiles < (kStages - 1)) ? num_k_tiles : (kStages - 1);");
-    {
-        compiler::codegen::CEmitter::Scope pro_s(e, "if (tid == 0)");
-        compiler::codegen::CEmitter::Scope lp(e, "for (int s = 0; s < prologue; ++s)");
-        e.emit_line("issue_tma_stage(s, s * kBlockK);");
-    }
-    e.emit_line("__syncthreads();");
-    e.emit_line("");
-
-    e.emit_line("float acc[kTilesM][kTilesN][4];");
-    e.emit_line("#pragma unroll");
-    {
-        compiler::codegen::CEmitter::Scope z_m(e, "for (int mi = 0; mi < kTilesM; ++mi)");
-        e.emit_line("#pragma unroll");
-        compiler::codegen::CEmitter::Scope z_n(e, "for (int ni = 0; ni < kTilesN; ++ni)");
-        e.emit_line("acc[mi][ni][0] = acc[mi][ni][1] = acc[mi][ni][2] = acc[mi][ni][3] = 0.0f;");
-    }
-    e.emit_line("");
-
-    {
-        compiler::codegen::CEmitter::Scope k_s(e, "for (int kt = 0; kt < num_k_tiles; ++kt)");
-        e.emit_line("const int next_kt = kt + (kStages - 1);");
-        e.emit_line("if (next_kt < num_k_tiles && tid == 0) issue_tma_stage(next_kt % kStages, next_kt * kBlockK);");
-        e.emit_line("const int stage = kt % kStages;");
-        e.emit_line("const int phase = (kt / kStages) & 1;");
-        e.emit_line("uint32_t mbar_addr = static_cast<uint32_t>(__cvta_generic_to_shared(&mbar_full[stage]));");
-        e.emit_line("uint32_t ready = 0;");
-        e.emit_line("while (!ready) { asm volatile(\"{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2; selp.u32 %0, 1, 0, p; }\\n\" : \"=r\"(ready) : \"r\"(mbar_addr), \"r\"(phase) : \"memory\"); }");
-        e.emit_line("__syncthreads();");
-        e.emit_line("uint8_t* st_a = smem_raw + stage * kStageBytes;");
-        e.emit_line("uint8_t* st_b = st_a + kTileABytes;");
-        e.emit_line("#pragma unroll");
-        {
-            compiler::codegen::CEmitter::Scope kk_s(e, "for (int kk = 0; kk < kBlockK; kk += kMmaK)");
-            e.emit_line("uint32_t a_reg[kTilesM][4];");
-            e.emit_line("#pragma unroll");
-            {
-                compiler::codegen::CEmitter::Scope mi_s(e, "for (int mi = 0; mi < kTilesM; ++mi)");
-                e.emit_line("int ar = warp_m + mi * 16 + (lane_id & 15);");
-                e.emit_line("int ak = kk + (lane_id >> 4) * (16 / kElemBytes);");
-                e.emit_line("int ab = ak * kElemBytes;");
-                e.emit_line("int ac = ab >> 6;");
-                e.emit_line("int c16 = ((ab & 63) >> 4) ^ ((ar >> 1) & 3);");
-                e.emit_line("uint32_t ptr = static_cast<uint32_t>(__cvta_generic_to_shared(st_a + ac * kBlockM * 64 + ar * 64 + (c16 << 4)));");
-                e.emit_line("asm volatile(\"ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\\n\" : \"=r\"(a_reg[mi][0]), \"=r\"(a_reg[mi][1]), \"=r\"(a_reg[mi][2]), \"=r\"(a_reg[mi][3]) : \"r\"(ptr));");
-            }
-            e.emit_line("uint32_t b_reg[kTilesN][2];");
-            e.emit_line("#pragma unroll");
-            {
-                compiler::codegen::CEmitter::Scope ni_s(e, "for (int ni = 0; ni < kTilesN; ++ni)");
-                if (!is_fp8) {
-                    e.emit_line("int bk = kk + (lane_id & 15);");
-                    e.emit_line("int bn = warp_n + ni * 8;");
-                    e.emit_line("int bb = bn * 2;");
-                    e.emit_line("int bc = bb >> 6;");
-                    e.emit_line("int c16 = ((bb & 63) >> 4) ^ ((bk >> 1) & 3);");
-                    e.emit_line("uint32_t ptr = static_cast<uint32_t>(__cvta_generic_to_shared(st_b + bc * kBlockK * 64 + bk * 64 + (c16 << 4)));");
-                    e.emit_line("asm volatile(\"ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%0,%1}, [%2];\\n\" : \"=r\"(b_reg[ni][0]), \"=r\"(b_reg[ni][1]) : \"r\"(ptr));");
-                } else {
-                    e.emit_line("int g = lane_id >> 2;");
-                    e.emit_line("int t = lane_id & 3;");
-                    e.emit_line("int bn = warp_n + ni * 8 + g;");
-                    e.emit_line("int bc = bn >> 6;");
-                    e.emit_line("int c_in = bn & 63;");
-                    e.emit_line("int c16_base = c_in >> 4;");
-                    e.emit_line("int c_sub = c_in & 15;");
-                    e.emit_line("uint32_t v0 = 0, v1 = 0;");
-                    e.emit_line("#pragma unroll");
-                    {
-                        compiler::codegen::CEmitter::Scope bi_s(e, "for (int i = 0; i < 4; ++i)");
-                        e.emit_line("int k0 = kk + t * 4 + i;");
-                        e.emit_line("int k1 = k0 + 16;");
-                        e.emit_line("uint8_t byte0 = st_b[bc * kBlockK * 64 + k0 * 64 + ((c16_base ^ ((k0 >> 1) & 3)) << 4) + c_sub];");
-                        e.emit_line("uint8_t byte1 = st_b[bc * kBlockK * 64 + k1 * 64 + ((c16_base ^ ((k1 >> 1) & 3)) << 4) + c_sub];");
-                        e.emit_line("v0 |= (static_cast<uint32_t>(byte0) << (i * 8));");
-                        e.emit_line("v1 |= (static_cast<uint32_t>(byte1) << (i * 8));");
-                    }
-                    e.emit_line("b_reg[ni][0] = v0;");
-                    e.emit_line("b_reg[ni][1] = v1;");
-                }
-            }
-            e.emit_line("#pragma unroll");
-            {
-                compiler::codegen::CEmitter::Scope mi_s(e, "for (int mi = 0; mi < kTilesM; ++mi)");
-                e.emit_line("#pragma unroll");
-                compiler::codegen::CEmitter::Scope ni_s(e, "for (int ni = 0; ni < kTilesN; ++ni)");
-                e.emit_line(
-                    "asm volatile(\"mma.sync.aligned.m16n8k" + std::to_string(mma_k) +
-                    ".row.col.f32." + std::string(mma_dt) + "." + std::string(mma_dt) +
-                    ".f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\\n\" "
-                    ": \"+f\"(acc[mi][ni][0]), \"+f\"(acc[mi][ni][1]), \"+f\"(acc[mi][ni][2]), \"+f\"(acc[mi][ni][3]) "
-                    ": \"r\"(a_reg[mi][0]), \"r\"(a_reg[mi][1]), \"r\"(a_reg[mi][2]), \"r\"(a_reg[mi][3]), "
-                    "\"r\"(b_reg[ni][0]), \"r\"(b_reg[ni][1]));");
-            }
-        }
-        e.emit_line("__syncthreads();");
-    }
-    e.emit_line("");
-
-    // Register-resident Epilogue Visitor Tree (EVT) store across all (kTilesM x kTilesN x 4) elements.
-    auto evt = ir::tensor::EpilogueVisitorTree::from_epilogue(spec.epilogue, spec.alpha, spec.beta, false);
-    e.emit_line("// Fused EVT epilogue (" + std::string(ir::tensor::epilogue_name(spec.epilogue)) + ").");
-    e.emit_line("const int grp = lane_id >> 2;");
-    e.emit_line("const int tid_in_grp = lane_id & 3;");
-    e.emit_line("#pragma unroll");
-    {
-        compiler::codegen::CEmitter::Scope mi_s(e, "for (int mi = 0; mi < kTilesM; ++mi)");
-        e.emit_line("#pragma unroll");
-        compiler::codegen::CEmitter::Scope ni_s(e, "for (int ni = 0; ni < kTilesN; ++ni)");
-        e.emit_line("const int r0 = tile_m + warp_m + mi * 16 + grp;");
-        e.emit_line("const int r1 = r0 + 8;");
-        e.emit_line("const int c0 = tile_n + warp_n + ni * 8 + tid_in_grp * 2;");
-        e.emit_line("const int c1 = c0 + 1;");
-        e.emit_line("const int out_rows[4] = {r0, r0, r1, r1};");
-        e.emit_line("const int out_cols[4] = {c0, c1, c0, c1};");
-        e.emit_line("#pragma unroll");
-        compiler::codegen::CEmitter::Scope el_s(e, "for (int e = 0; e < 4; ++e)");
-        e.emit_line("const int row = out_rows[e];");
-        e.emit_line("const int col = out_cols[e];");
-        compiler::codegen::CEmitter::Scope guard_s(e, "if (row < M && col < N)");
-        e.emit_line("const int out_idx = row * N + col;");
-        e.emit_line("float acc_scalar = acc[mi][ni][e];");
-        for (const auto& line : evt.emit_device_lines()) {
-            e.emit_line(line);
-        }
-    }
-    if (spec.world_size > 1) {
-        e.emit_line("// Flux-style tile completion signal overlaps peer collective copy with remaining tiles.");
-        e.emit_line("if (tid == 0) { __threadfence_system(); }");
-    }
-}
-
 // Emits Ampere A100 (sm_80) cp.async + ldmatrix + mma.sync.m16n8k16 GEMM kernel body.
 void emit_ampere_a100_body(compiler::codegen::CEmitter& e, const ir::tensor::GemmSpec& spec,
                            const compiler::scheduling::GemmSchedule& sched, const ir::Op& active_mma) {
@@ -366,12 +145,10 @@ std::string emit_cuda_source(const ir::Region& region, const TargetInfo& target)
                 " (" + target.arch_name + ", scheduler=" +
                 compiler::scheduling::scheduler_kind_name(sched.scheduler_kind) + ").");
     e.emit_line("#include <cuda.h>");
-    e.emit_line("#include <cuda_runtime.h>");
     e.emit_line("#include <cuda_fp16.h>");
     e.emit_line("#include <cuda_bf16.h>");
     if (is_fp8) e.emit_line("#include <cuda_fp8.h>");
     e.emit_line("#include <cstdint>");
-    e.emit_line("#include <cstdio>");
     e.emit_line("#include <cmath>");
     e.emit_line("");
     e.emit_line("using InT = " + std::string(ir::Type::to_cuda_type(spec.input_dtype)) + ";");
@@ -388,8 +165,6 @@ std::string emit_cuda_source(const ir::Region& region, const TargetInfo& target)
         compiler::codegen::CEmitter::Scope fn(e, sig.declaration);
         if (!target.supports_tma) {
             emit_ampere_a100_body(e, spec, sched, active_mma);
-        } else if (!target.supports_wgmma && !target.supports_tcgen05) {
-            emit_blackwell_sm120_tma_body(e, spec, sched);
         } else {
             e.emit_line("extern __shared__ __align__(128) uint8_t smem_raw[];");
             e.emit_line("const int tid = static_cast<int>(threadIdx.x);");
@@ -489,7 +264,6 @@ std::string emit_cuda_source(const ir::Region& region) {
     std::string dev = region.get_attr_or<std::string>("target_device", "NVIDIA_H100_SXM5");
     if (dev.find("A100") != std::string::npos) return emit_cuda_source(region, get_sm_target_info(SMArch::kA100));
     if (dev.find("B200") != std::string::npos) return emit_cuda_source(region, get_sm_target_info(SMArch::kB200));
-    if (dev.find("RTX_5070") != std::string::npos) return emit_cuda_source(region, get_sm_target_info(SMArch::kRTX5070Ti));
     if (dev.find("H200") != std::string::npos) return emit_cuda_source(region, get_sm_target_info(SMArch::kH200));
     return emit_cuda_source(region, get_sm_target_info(SMArch::kH100));
 }

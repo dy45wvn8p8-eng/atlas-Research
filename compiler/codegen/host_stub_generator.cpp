@@ -18,67 +18,7 @@ std::string generate_host_stub(const KernelSignature& sig,
                     std::to_string(sig.grid_y) + ", " + std::to_string(sig.grid_z) + ");");
         e.emit_line("dim3 block(" + std::to_string(sig.block_x) + ", 1, 1);");
         e.emit_line("const size_t smem_bytes = " + std::to_string(sig.dynamic_shared_bytes) + ";");
-        if (is_nvidia && target.arch == backends::TargetArch::kNvidiaRTX5070Ti) {
-            const bool has_bias = (spec.epilogue == ir::tensor::EpilogueKind::kBias ||
-                                   spec.epilogue == ir::tensor::EpilogueKind::kBiasReLU ||
-                                   spec.epilogue == ir::tensor::EpilogueKind::kBiasGELU);
-            const char* tma_dt =
-                (spec.input_dtype == ir::ScalarType::kBF16)
-                    ? "CU_TENSOR_MAP_DATA_TYPE_BFLOAT16"
-                    : (ir::Type{spec.input_dtype, 1}.is_fp8() ? "CU_TENSOR_MAP_DATA_TYPE_UINT8"
-                                                              : "CU_TENSOR_MAP_DATA_TYPE_FLOAT16");
-            e.emit_line("// Encode 1-CTA TMA descriptors (64B hardware swizzle = CuTe Swizzle<2,4,3>) and launch on sm_120.");
-            e.emit_line("if ((static_cast<size_t>(K) * sizeof(InT)) % 16u != 0u || (static_cast<size_t>(N) * sizeof(InT)) % 16u != 0u) {");
-            e.indent();
-            e.emit_line("fprintf(stderr, \"ATLAS sm_120 TMA requires 16-byte aligned K and N strides (got K=%d, N=%d)\\n\", K, N);");
-            e.emit_line("return;");
-            e.dedent();
-            e.emit_line("}");
-            e.emit_line("constexpr uint32_t kAtomCols = static_cast<uint32_t>(64 / sizeof(InT));");
-            e.emit_line("CUtensorMap tma_a{}, tma_b{};");
-            e.emit_line("cuuint64_t gdim_a[2] = {static_cast<cuuint64_t>(K), static_cast<cuuint64_t>(M)};");
-            e.emit_line("cuuint64_t gstr_a[1] = {static_cast<cuuint64_t>(K) * sizeof(InT)};");
-            e.emit_line("cuuint32_t bdim_a[2] = {kAtomCols, static_cast<cuuint32_t>(kBlockM)};");
-            e.emit_line("cuuint32_t estr[2] = {1u, 1u};");
-            e.emit_line("CUresult st_a = cuTensorMapEncodeTiled(&tma_a, " + std::string(tma_dt) +
-                        ", 2, const_cast<void*>(A_or_tma), gdim_a, gstr_a, bdim_a, estr, "
-                        "CU_TENSOR_MAP_INTERLEAVE_NONE, CU_TENSOR_MAP_SWIZZLE_64B, "
-                        "CU_TENSOR_MAP_L2_PROMOTION_NONE, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);");
-            e.emit_line("cuuint64_t gdim_b[2] = {static_cast<cuuint64_t>(N), static_cast<cuuint64_t>(K)};");
-            e.emit_line("cuuint64_t gstr_b[1] = {static_cast<cuuint64_t>(N) * sizeof(InT)};");
-            e.emit_line("cuuint32_t bdim_b[2] = {kAtomCols, static_cast<cuuint32_t>(kBlockK)};");
-            e.emit_line("CUresult st_b = cuTensorMapEncodeTiled(&tma_b, " + std::string(tma_dt) +
-                        ", 2, const_cast<void*>(B_or_tma), gdim_b, gstr_b, bdim_b, estr, "
-                        "CU_TENSOR_MAP_INTERLEAVE_NONE, CU_TENSOR_MAP_SWIZZLE_64B, "
-                        "CU_TENSOR_MAP_L2_PROMOTION_NONE, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);");
-            e.emit_line("if (st_a != CUDA_SUCCESS || st_b != CUDA_SUCCESS) {");
-            e.indent();
-            e.emit_line("fprintf(stderr, \"ATLAS sm_120 cuTensorMapEncodeTiled failed (st_a=%d, st_b=%d)\\n\", static_cast<int>(st_a), static_cast<int>(st_b));");
-            e.emit_line("return;");
-            e.dedent();
-            e.emit_line("}");
-            e.emit_line("grid = dim3((N + kBlockN - 1) / kBlockN, (M + kBlockM - 1) / kBlockM, 1);");
-            e.emit_line("cudaError_t attr_err = cudaFuncSetAttribute((const void*)" + sig.kernel_name +
-                        ", cudaFuncAttributeMaxDynamicSharedMemorySize, static_cast<int>(smem_bytes));");
-            e.emit_line("if (attr_err != cudaSuccess) {");
-            e.indent();
-            e.emit_line("fprintf(stderr, \"ATLAS sm_120 cudaFuncSetAttribute failed: %s\\n\", cudaGetErrorString(attr_err));");
-            e.emit_line("return;");
-            e.dedent();
-            e.emit_line("}");
-            if (has_bias) {
-                e.emit_line(sig.kernel_name +
-                            "<<<grid, block, smem_bytes, static_cast<cudaStream_t>(stream)>>>("
-                            "tma_a, tma_b, static_cast<const OutT*>(C), static_cast<OutT*>(D), "
-                            "static_cast<const OutT*>(bias), M, N, K, alpha, beta);");
-            } else {
-                e.emit_line("(void)bias;");
-                e.emit_line(sig.kernel_name +
-                            "<<<grid, block, smem_bytes, static_cast<cudaStream_t>(stream)>>>("
-                            "tma_a, tma_b, static_cast<const OutT*>(C), static_cast<OutT*>(D), "
-                            "M, N, K, alpha, beta);");
-            }
-        } else if (is_nvidia) {
+        if (is_nvidia) {
             e.emit_line("// Opt in to >48KB dynamic shared memory on Hopper/Blackwell SMs.");
             e.emit_line("cudaFuncSetAttribute((const void*)" + sig.kernel_name +
                         ", cudaFuncAttributeMaxDynamicSharedMemorySize, static_cast<int>(smem_bytes));");

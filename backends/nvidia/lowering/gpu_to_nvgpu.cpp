@@ -18,14 +18,11 @@ void lower_region_ops(ir::Region& region, const TargetInfo& target) {
             std::string role = copy->get_attr_or<std::string>("operand_role", "A");
             uint32_t multicast = (target.default_cluster_m > 1) ? 0x3u : 0u;
             if (target.supports_tma) {
-                const uint32_t tma_swizzle_b =
-                    (target.arch == TargetArch::kNvidiaRTX5070Ti) ? 64u : 128u;
                 auto tma = std::make_unique<ir::nvidia::TMALoadOp>(
                     role == "A" ? "tma_a" : "tma_b", copy->rows(), copy->cols(),
-                    copy->stage(), multicast, tma_swizzle_b);
+                    copy->stage(), multicast, 128u);
                 tma->set_id(copy->id());
                 tma->set_attr("operand_role", role);
-                if (!target.supports_cluster) tma->set_attr("tma_scope", std::string("cta"));
                 ops[i] = std::move(tma);
             } else {
                 // Ampere A100 lowers global-to-shared tile copies to cp.async.cg 16B transfers.

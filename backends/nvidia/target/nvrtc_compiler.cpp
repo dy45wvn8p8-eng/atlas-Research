@@ -25,8 +25,8 @@ std::vector<uint8_t> pack_atlas_cubin(const std::string& sm_arch, const std::str
         << "vendor=nvidia\n"
         << "arch=" << sm_arch << "\n"
         << "format=" << (from_nvrtc ? "nvrtc_ptx" : "offline_cuda_ir") << "\n"
-        << "registers=" << ((sm_arch == "sm_80" || sm_arch == "sm_120") ? 128 : (sm_arch == "sm_100a" ? 168 : 232)) << "\n"
-        << "shared_mem_bytes=" << (sm_arch == "sm_80" ? 166912 : (sm_arch == "sm_120" ? 101376 : 229376)) << "\n"
+        << "registers=" << (sm_arch == "sm_80" ? 128 : (sm_arch == "sm_100a" ? 168 : 232)) << "\n"
+        << "shared_mem_bytes=" << (sm_arch == "sm_80" ? 166912 : 229376) << "\n"
         << "symbol=atlas_gemm_kernel\n"
         << "---PAYLOAD---\n"
         << payload;

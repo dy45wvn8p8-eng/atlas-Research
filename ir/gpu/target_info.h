@@ -7,7 +7,7 @@ namespace atlas::target {
 // Supported GPU hardware vendors.
 enum class Vendor : uint8_t { kNVIDIA = 0, kAMD = 1 };
 
-// Unified hardware target enum covering 7 datacenter GPUs plus local workstation SM120.
+// Unified hardware target enum covering A100, H100, H200, B200, CDNA1, CDNA2, and CDNA3.
 enum class TargetArch : uint8_t {
     kNvidiaA100 = 0,
     kNvidiaH100 = 1,
@@ -16,7 +16,6 @@ enum class TargetArch : uint8_t {
     kAmdCDNA1 = 4,
     kAmdCDNA2 = 5,
     kAmdCDNA3 = 6,
-    kNvidiaRTX5070Ti = 7,
 };
 
 // Returns canonical lowercase target key matching generated/ KernelLibrary entries.
@@ -26,7 +25,6 @@ inline const char* canonical_target_key(TargetArch arch) {
         case TargetArch::kNvidiaH100: return "h100";
         case TargetArch::kNvidiaH200: return "h200";
         case TargetArch::kNvidiaB200: return "b200";
-        case TargetArch::kNvidiaRTX5070Ti: return "rtx5070ti";
         case TargetArch::kAmdCDNA1: return "cdna1";
         case TargetArch::kAmdCDNA2: return "cdna2";
         case TargetArch::kAmdCDNA3: return "cdna3";
