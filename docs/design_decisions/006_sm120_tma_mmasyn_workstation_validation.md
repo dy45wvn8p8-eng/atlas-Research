@@ -1,10 +1,11 @@
 # ADR 006: GeForce Blackwell (`sm_120`) 1-CTA TMA + `mma.sync` Local Workstation Validation Target
 
 ## Status
-Accepted & Implemented (Physical `NVIDIA GeForce RTX 5070 Ti` / `sm_120` Silicon Verified via `MEASURED_HW`; 7 Datacenter Targets Remain `OFFLINE_COMPILE` / `ESTIMATED_MODEL`)
+Archived / Rolled Back to `pre-sm120` (Originally Implemented & Silicon Verified on Physical `NVIDIA GeForce RTX 5070 Ti` / `sm_120` in `ab785e6`; Active Codebase Rolled Back to the 7-Target `pre-sm120` Baseline in `ae0c25f` to Pursue `ncu`-Verifiable Profiling; Preserved for Historical Reference)
 
-> **Verification Scope Notice**
-> - **Physical Silicon Verified (`MEASURED_HW`)**: Local **`rtx5070ti` (`sm_120`, GB203)** end-to-end dynamic CUDA codegen, emitted `cuTensorMapEncodeTiled` host launcher, FP64 CPU reference numerical validation across `fp16`/`bf16`/`fp8_e4m3`/`fp8_e5m2` (`BiasGELU` on non-tile-multiple `264×256×128`), and live `cudaEventElapsedTime` benchmarking vs. `cuBLAS`.
+> **Archive & Verification Scope Notice**
+> - **Codebase Rollback Notice**: The `rtx5070ti` (`sm_120`) implementation documented below has been removed from the active `main` source tree (`ae0c25f`) so hardware validation can proceed from the `pre-sm120` 7-datacenter-target baseline (`ac8a861`) in an **`ncu`-verifiable GPU environment**. The original `sm_120` source snapshot remains preserved in Git history at commit `ab785e6`.
+> - **Historical Physical Silicon Record (`MEASURED_HW`, at `ab785e6`)**: Local **`rtx5070ti` (`sm_120`, GB203)** end-to-end dynamic CUDA codegen, emitted `cuTensorMapEncodeTiled` host launcher, FP64 CPU reference numerical validation across `fp16`/`bf16`/`fp8_e4m3`/`fp8_e5m2` (`BiasGELU` on non-tile-multiple `264×256×128`), and live `cudaEventElapsedTime` benchmarking vs. `cuBLAS`.
 > - **Not Yet Verified on Physical Datacenter Silicon**: The 7 datacenter targets (`a100`, `h100`, `h200`, `b200`, `cdna1`, `cdna2`, `cdna3`) and the 16,896 static `generated/` kernel configurations remain `OFFLINE_COMPILE` / `ESTIMATED_MODEL` until executed on physical datacenter hardware.
 
 ---

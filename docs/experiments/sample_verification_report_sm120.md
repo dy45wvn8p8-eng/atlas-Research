@@ -2,8 +2,10 @@
 
 > **Generated**: 2026-12-29 13:07:40 KST (2026-12-29 04:07:40 UTC)  
 > **Host**: `workstation` — Linux 6.18.58.1-microsoft-standard-WSL2 (x86_64)  
-> **Git Revision**: `main@716bf0a` (dirty)  
+> **Git Revision**: `main@716bf0a` (dirty; experimental `sm_120` tree subsequently committed as `ab785e6`)  
 > **Detected GPU(s)**: NVIDIA GeForce RTX 5070 Ti (`sm_120`)
+
+> **Archive Notice**: This report is a **preserved historical snapshot** captured during the experimental `sm_120` workstation study (`ab785e6`) prior to rolling back the active `main` source tree to the `pre-sm120` 7-datacenter-target baseline (`ae0c25f`) for `ncu`-verifiable profiling. On current `main`, `./scripts/cloud_verify.sh` evaluates the active 7 datacenter targets and does not include `rtx5070ti` (`sm_120`).
 
 > **Provenance Classification Notice (ADR 003 / Glass-Box Standard)**
 > Every metric in this report is explicitly tagged with its verification provenance so analytical projections are never conflated with physical GPU measurements:
@@ -213,5 +215,7 @@ Comparing `AnalyticalRooflineModel` predictions (`ESTIMATED_MODEL`, target=`rtx5
 ## 7. Reproducibility
 
 ```bash
+# To reproduce the 8-target / rtx5070ti (sm_120) report archived above, check out commit ab785e6 first:
+# git checkout ab785e6
 ./scripts/cloud_verify.sh
 ```
